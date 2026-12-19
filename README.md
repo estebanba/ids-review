@@ -165,7 +165,7 @@ uv run python scripts/smoke_mcp.py
 
 1. Run the review live: a Claude Code session in this folder with the server connected, from the prompt to the
    report. Record it as the demo.
-2. Create the GitHub repository (private first), commit, then make it public.
+2. Make the repository public (private on GitHub since 19 Dec 2026: estebanba/ids-review).
 3. Make the project configurable: IDS path, reference discipline and title as CLI options and environment.
 4. Second round: tighten the IDS as issue 13 proposes, re-run, and show which findings IDS now catches by itself.
 5. BCF export of the issues, with the GlobalIds as viewpoints' components.
