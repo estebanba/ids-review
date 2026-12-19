@@ -1,0 +1,307 @@
+"""The review as one page: the answer first, then the issues by who has to act, then the evidence.
+
+Static HTML, no scripts: it opens from disk, prints, and can be sent as a file. The look follows the author's
+portfolio (warm paper, ink, one red accent, Archivo, a 912 px frame, light and dark).
+"""
+
+from __future__ import annotations
+
+from collections import defaultdict
+from html import escape
+
+from . import issues as issue_store
+from .federation import KINDS
+from .models import OUT
+
+
+def e(v) -> str:
+    return escape("" if v is None else str(v))
+
+
+def num(n) -> str:
+    return f"{n:,}".replace(",", " ") if isinstance(n, int) else e(n)
+
+
+WORDS = {2: "two", 3: "three", 4: "four", 5: "five", 6: "six", 7: "seven", 8: "eight", 9: "nine"}
+
+CSS = """
+:root{--bg:#f3efe6;--fg:#1a1918;--muted:#6f6a61;--line:#d9d2c4;--tile:#e8e2d5;--hi:#d0202e;--on-hi:#fff;
+--font:"Archivo",ui-sans-serif,system-ui,-apple-system,"Segoe UI",sans-serif;--mono:ui-monospace,SFMono-Regular,Menlo,monospace;--page:912px}
+@media (prefers-color-scheme:dark){:root{--bg:#151413;--fg:#ece6da;--muted:#948d80;--line:#302d29;--tile:#22201d;--hi:#ff4a55;--on-hi:#151413}}
+*{box-sizing:border-box}html{background:var(--bg);color:var(--fg)}
+body{margin:0;font-family:var(--font);font-size:16px;line-height:1.55;-webkit-font-smoothing:antialiased}
+.frame{max-width:var(--page);margin:0 auto;padding:28px 16px 64px}
+header.top{display:flex;justify-content:space-between;align-items:baseline;gap:16px;color:var(--muted);font-size:14px}
+header.top b{color:var(--fg);font-weight:600}
+.statement{margin:72px 0 8px;font-size:clamp(34px,6vw,58px);line-height:1.02;font-weight:800;font-stretch:112%;letter-spacing:-.01em}
+.answer{font-size:clamp(34px,6vw,58px);line-height:1.02;font-weight:800;font-stretch:112%;color:var(--hi);margin:0 0 20px}
+.lede{font-size:20px;max-width:46em;margin:0 0 8px}
+.how{color:var(--muted);font-size:15px;max-width:46em;margin:0}
+h2{font-size:24px;font-weight:700;font-stretch:108%;margin:72px 0 6px;padding-top:14px;border-top:2px solid var(--fg)}
+h2+.sub,h3+.sub{color:var(--muted);margin:0 0 20px;font-size:15px;max-width:46em}
+h3{font-size:17px;font-weight:650;margin:32px 0 8px}
+table{width:100%;border-collapse:collapse;font-size:14px;font-variant-numeric:tabular-nums}
+th{font-weight:500;color:var(--muted);text-align:left;padding:6px 8px 6px 0;border-bottom:1px solid var(--line);vertical-align:bottom}
+td{padding:7px 8px 7px 0;border-bottom:1px solid var(--line);vertical-align:top}
+td.n,th.n{text-align:right}
+.bad{color:var(--hi)} .muted{color:var(--muted)}
+code,.mono{font-family:var(--mono);font-size:12.5px}
+.cell{display:inline-block;min-width:64px}
+.ring{outline:1.5px solid var(--hi);outline-offset:2px;border-radius:2px;padding:0 3px}
+.fail{background:var(--hi);color:var(--on-hi);border-radius:2px;padding:0 4px}
+.legend{display:flex;gap:20px;flex-wrap:wrap;color:var(--muted);font-size:13px;margin:10px 0 0}
+.consultant{margin:28px 0 0}
+.consultant h3{display:flex;justify-content:space-between;align-items:baseline;margin:0 0 4px}
+.consultant h3 span{color:var(--muted);font-weight:400;font-size:14px}
+.issue{display:grid;grid-template-columns:22px 1fr;gap:0 10px;padding:12px 0;border-top:1px solid var(--line)}
+.sev{width:12px;height:12px;margin-top:6px}
+.sev.blocker{background:var(--hi)} .sev.major{border:2px solid var(--hi)} .sev.minor{border:1px solid var(--muted);border-radius:50%}
+.issue .t{font-weight:650}.issue p{margin:2px 0}.issue .ev{color:var(--muted);font-size:13.5px}
+.tags{color:var(--muted);font-size:13px}
+.empty{border:1px dashed var(--line);padding:18px;color:var(--muted)}
+.flag{margin:0 0 4px}
+.scroll{overflow-x:auto;-webkit-overflow-scrolling:touch}.scroll table{min-width:560px}
+.bars{display:grid;grid-template-columns:110px 1fr 64px;gap:6px 12px;align-items:center;font-size:14px}
+.bar{display:flex;height:12px;background:var(--tile)}
+.bar i{display:block;height:100%}
+.bar .ok{background:color-mix(in srgb,var(--fg) 22%,transparent)} .bar .df{background:var(--hi)} .bar .mi{background:color-mix(in srgb,var(--hi) 45%,transparent)}
+details{margin:6px 0 0}summary{cursor:pointer;color:var(--muted);font-size:14px}
+footer{margin-top:80px;padding-top:14px;border-top:1px solid var(--line);color:var(--muted);font-size:13px}
+footer a{color:inherit}
+@media (max-width:640px){.hide-s{display:none}.bars{grid-template-columns:84px 1fr 56px}header.top{flex-direction:column;gap:2px}.statement,.answer{margin-top:40px}}
+@media print{h2{break-after:avoid}.issue{break-inside:avoid}}
+"""
+
+
+def verdict(review: dict, items: list[dict]) -> tuple[str, str]:
+    t = review["totals"]
+    federation_ok = review["storeys"]["consistent"] and review["georeference"]["consistent"]
+    blockers = sum(1 for i in items if i["severity"] == "blocker")
+    if items:
+        if blockers or not federation_ok:
+            return "Not yet.", f"{len(items)} issues for {len({i['consultant'] for i in items})} consultants, {blockers} of them blocking."
+        return "Yes, with fixes.", f"{len(items)} issues for {len({i['consultant'] for i in items})} consultants, none blocking."
+    if not federation_ok:
+        return "Not as delivered.", "The models disagree on storeys or location. No issues have been written yet."
+    return "Not reviewed yet.", "The checks have run; no issues have been written yet."
+
+
+def models_table(review: dict) -> str:
+    rows = []
+    for m in review["models"]:
+        specs = review["ids"][m["discipline"]]
+        failed = sum(s["failed"] for s in specs)
+        checked = sum(s["applicable"] for s in specs)
+        rows.append(
+            f"<tr><td><b>{e(m['discipline'])}</b><br><span class='muted mono'>{e(m['file'])}</span></td>"
+            f"<td class='hide-s'>{e(m['authoring_tool'])}<br><span class='muted'>{e(m['exported'][:10])} · {e(m['schema'])}</span></td>"
+            f"<td{' class=bad' if m['length_unit'] != review['models'][0]['length_unit'] else ''}>{e(m['length_unit'])}</td>"
+            f"<td class='n'>{m['storeys']}</td><td class='n'>{num(m['spaces'])}</td><td class='n'>{num(m['elements'])}</td>"
+            f"<td class='n'>{'<span class=fail>' + num(failed) + '</span>' if failed else '0'}<span class='muted'> / {num(checked)}</span></td></tr>"
+        )
+    return "<div class=scroll>" + (
+        "<table><tr><th>Model</th><th class='hide-s'>Exported from</th><th>Unit</th><th class='n'>Storeys</th>"
+        "<th class='n'>Spaces</th><th class='n'>Elements</th><th class='n'>IDS failed / checked</th></tr>" + "".join(rows) + "</table>"
+    ) + "</div>"
+
+
+def issues_section(items: list[dict]) -> str:
+    if not items:
+        return (
+            "<div class='empty'>No issues written yet. Connect the MCP server to Claude and ask: "
+            "<i>“Can these five models be federated? Review them and record what each consultant has to fix.”</i></div>"
+        )
+    order = {"blocker": 0, "major": 1, "minor": 2}
+    by = defaultdict(list)
+    for i in items:
+        by[i["consultant"]].append(i)
+    out = []
+    for consultant, rows in sorted(by.items(), key=lambda kv: (min(order[i["severity"]] for i in kv[1]), kv[0])):
+        rows.sort(key=lambda i: (order[i["severity"]], i["id"]))
+        n = {s: sum(1 for i in rows if i["severity"] == s) for s in order}
+        counts = ", ".join(f"{v} {k}" for k, v in n.items() if v)
+        out.append(f"<div class='consultant'><h3>{e(consultant)} <span>{counts}</span></h3>")
+        for i in rows:
+            models = f"<p class='tags'>{e(', '.join(i['models']))}</p>" if i.get("models") else ""
+            out.append(
+                f"<div class='issue'><span class='sev {e(i['severity'])}' title='{e(i['severity'])}'></span><div>"
+                f"<p class='t'>{e(i['title'])}</p><p>{e(i['detail'])}</p><p class='ev'>Evidence: {e(i['evidence'])}</p>{models}</div></div>"
+            )
+        out.append("</div>")
+    legend = "<div class='legend'><span><span class='sev blocker' style='display:inline-block'></span> blocks federation</span><span><span class='sev major' style='display:inline-block'></span> fix before the next exchange</span><span><span class='sev minor' style='display:inline-block'></span> clean up</span></div>"
+    return "".join(out) + legend
+
+
+def ids_matrix(review: dict) -> str:
+    ds = [m["discipline"] for m in review["models"]]
+    specs: dict[str, dict] = {}
+    for d in ds:
+        for s in review["ids"][d]:
+            specs.setdefault(s["specification"], {})[d] = s
+    hollow = {(d, h["specification"]) for d in ds for h in review["hollow"][d]}
+    head = "".join(f"<th class='n'>{e(d)}</th>" for d in ds)
+    rows = []
+    for name, per in specs.items():
+        cells = []
+        for d in ds:
+            s = per.get(d)
+            if not s:
+                cells.append("<td class='n muted'>·</td>")
+            elif s["failed"]:
+                cells.append(f"<td class='n'><span class='fail' title='{s['failed']} of {s['applicable']} failed'>{num(s['failed'])} failed</span></td>")
+            elif (d, name) in hollow:
+                cells.append(f"<td class='n'><span class='ring' title='passed, but the values look hollow'>{num(s['applicable'])}</span></td>")
+            else:
+                cells.append(f"<td class='n'>{num(s['applicable'])}</td>")
+        rows.append(f"<tr><td>{e(name)}</td>{''.join(cells)}</tr>")
+    legend = (
+        "<div class='legend'><span>123 &nbsp;all passed</span><span><span class='ring'>123</span> &nbsp;passed, but the values are hollow</span>"
+        "<span><span class='fail'>12 failed</span></span><span>· &nbsp;not in this model</span></div>"
+    )
+    return f"<div class=scroll><table><tr><th>Specification</th>{head}</tr>{''.join(rows)}</table></div>{legend}"
+
+
+def hollow_section(review: dict) -> str:
+    out = []
+    for d, rows in review["hollow"].items():
+        for h in rows:
+            values = ", ".join(f"{e(v['value'])!s} ×{num(v['count'])}" for v in (h.get("values") or h.get("codes") or [])[:4])
+            flags = "".join(f"<p class='flag'>{e(f)}</p>" for f in h["flags"])
+            out.append(
+                f"<tr><td><b>{e(d)}</b></td><td>{e(h['requirement'])}<br><span class='muted'>{e(h['specification'])}</span></td>"
+                f"<td>{flags}<span class='muted mono'>{values}</span></td></tr>"
+            )
+    if not out:
+        return "<p class='muted'>Nothing hollow found.</p>"
+    return "<div class=scroll><table><tr><th>Model</th><th>Requirement</th><th>What the values say</th></tr>" + "".join(out) + "</table></div>"
+
+
+def storeys_table(review: dict) -> str:
+    ds = [m["discipline"] for m in review["models"]]
+    ref = review["reference"]
+    rows = []
+    for lvl in review["storeys"]["levels"]:
+        r_name = lvl["names"].get(ref)
+        cells = []
+        for d in ds:
+            n = lvl["names"].get(d)
+            if n is None:
+                cells.append("<td class='bad'>missing</td>")
+            elif r_name is not None and n != r_name:
+                cells.append(f"<td class='bad'>{e(n)}</td>")
+            else:
+                cells.append(f"<td>{e(n)}</td>")
+        rows.append(f"<tr><td class='n'>{lvl['elevation_m']:+.2f} m</td>{''.join(cells)}</tr>")
+    head = "".join(f"<th>{e(d)}</th>" for d in ds)
+    return f"<div class=scroll><table><tr><th class='n'>Level</th>{head}</tr>{''.join(rows)}</table></div><p class='legend'>In red: a name that differs from the {e(ref)} model, or a level the model doesn't have.</p>"
+
+
+def geo_table(review: dict) -> str:
+    rows = []
+    for d, r in review["georeference"]["models"].items():
+        lat = f"{r['latitude']:.5f}" if r["latitude"] is not None else "—"
+        lon = f"{r['longitude']:.5f}" if r["longitude"] is not None else "—"
+        km = r.get("km_from_reference")
+        north = f"{r['true_north_deg']:g}°" + ("" if r["true_north_set"] else " <span class='muted'>(not set)</span>")
+        flagged = " ".join(r["flags"])
+        rows.append(
+            f"<tr><td><b>{e(d)}</b></td><td{' class=bad' if 'unit' in flagged else ''}>{e(r['length_unit'])}</td>"
+            f"<td class='mono{' bad' if km and km > 0.1 else ''}'>{lat}, {lon}</td><td class='n{' bad' if km and km > 0.1 else ''}'>{'' if km is None else f'{km:g} km'}</td>"
+            f"<td class='n{' bad' if 'true north' in flagged else ''}'>{north}</td></tr>"
+        )
+    return (
+        "<div class=scroll><table><tr><th>Model</th><th>Unit</th><th>Site latitude, longitude</th><th class='n'>From reference</th><th class='n'>True north</th></tr>"
+        + "".join(rows) + "</table></div>"
+    )
+
+
+def spaces_section(review: dict) -> str:
+    bars, lists = [], []
+    for d, s in review["spaces"].items():
+        if s.get("skipped"):
+            bars.append(f"<span>{e(d)}</span><span class='muted'>{e(s['skipped'])}</span><span></span>")
+            continue
+        total = max(s["reference_spaces"], 1)
+        c = s["counts"]
+        serious = c.get("different_name", 0) + c.get("renumbered", 0)
+        missing = c.get("missing", 0) + c.get("extra", 0)
+        cosmetic = c.get("spelling", 0) + c.get("punctuation", 0)
+        bar = (
+            f"<div class='bar' title='{s['identical']} identical'><i class='ok' style='width:{100 * s['identical'] / total:.1f}%'></i>"
+            f"<i class='mi' style='width:{100 * cosmetic / total:.1f}%'></i><i class='df' style='width:{100 * (serious + missing) / total:.1f}%'></i></div>"
+        )
+        bars.append(f"<span>{e(d)}</span>{bar}<span class='n'>{sum(c.values())} diff.</span>")
+        if s["items"]:
+            rows = "".join(
+                f"<tr><td>{e(KINDS[x['kind']].split(':')[0])}</td><td class='mono'>{e(x.get('reference_number') or x['number'])}"
+                f"{' → ' + e(x['number']) if x.get('reference_number') else ''}</td><td>{e(x['reference'])}</td><td>{e(x['this_model'])}</td></tr>"
+                for x in s["items"]
+            )
+            more = f"<p class='muted'>… and {s['total'] - len(s['items'])} more.</p>" if s["total"] > len(s["items"]) else ""
+            lists.append(
+                f"<details><summary>{e(d)}: {', '.join(f'{v} {k.replace('_', ' ')}' for k, v in c.items())}</summary>"
+                f"<div class=scroll><table><tr><th>Kind</th><th>Number</th><th>{e(s['reference'])}</th><th>{e(d)}</th></tr>{rows}</table></div>{more}</details>"
+            )
+    legend = (
+        "<div class='legend'><span><i style='display:inline-block;width:12px;height:12px;background:color-mix(in srgb,var(--fg) 22%,transparent)'></i> identical</span>"
+        "<span><i style='display:inline-block;width:12px;height:12px;background:color-mix(in srgb,var(--hi) 45%,transparent)'></i> spelling or punctuation</span>"
+        "<span><i style='display:inline-block;width:12px;height:12px;background:var(--hi)'></i> renamed, renumbered, missing or extra</span></div>"
+    )
+    return f"<div class='bars'>{''.join(bars)}</div>{legend}{''.join(lists)}"
+
+
+def render(review: dict) -> str:
+    items = issue_store.load()
+    answer, line = verdict(review, items)
+    t = review["totals"]
+    passed = t["ids_checked"] - t["ids_failed"]
+    pct = 100 * passed / max(t["ids_checked"], 1)
+    return f"""<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>ids-review: Medical-Dental Clinic</title>
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@62..125,100..900&display=swap" rel="stylesheet">
+<style>{CSS}</style></head><body><div class="frame">
+<header class="top"><span><b>ids-review</b> · Medical-Dental Clinic</span><span>{e(review['ids_file'])} · {e(review['generated'][:16].replace('T', ' '))} UTC</span></header>
+
+<p class="statement">Can these {WORDS.get(t['models'], t['models'])} models be federated?</p>
+<p class="answer">{e(answer)}</p>
+<p class="lede">{e(line)} IDS passed {pct:.1f}% of {num(t['ids_checked'])} checks: most problems are in what IDS can't see.</p>
+<p class="how">Checks are deterministic and run on the models as delivered. The issues are the reviewer's judgement on that evidence: written by Claude through the ids-review MCP server.</p>
+
+<h2>Issues, by who has to act</h2>
+<p class="sub">What each consultant has to fix or decide before the models can be combined.</p>
+{issues_section(items)}
+
+<h2>The models</h2>
+<p class="sub">Five discipline models of one building, as exported from Revit. {e(review['reference'])} is the reference the others are compared with.</p>
+{models_table(review)}
+
+<h2>What IDS checked</h2>
+<p class="sub">Each specification against each model it applies to: how many elements it checked, and how many failed.</p>
+{ids_matrix(review)}
+
+<h3>Passed, but hollow</h3>
+<p class="sub">IDS checks that a value exists, not that it means anything. These requirements passed; their values don't hold up.</p>
+{hollow_section(review)}
+
+<h2>Do the models describe the same building?</h2>
+<p class="sub">Questions across files, which an IDS can't ask: the same levels under the same names, the same units, the same place.</p>
+<h3>Storeys</h3>
+{storeys_table(review)}
+<h3>Units and location</h3>
+{geo_table(review)}
+<h3>Rooms across disciplines</h3>
+<p class="sub">Each model's spaces matched to the {e(review['reference'])} model by room number.</p>
+{spaces_section(review)}
+
+<footer>Sample data: BSI (2020) “Medical-Dental Test Files,” buildingSMART International,
+<a href="https://github.com/buildingsmart-community/Community-Sample-Test-Files">github.com/buildingsmart-community/Community-Sample-Test-Files</a>, CC BY 4.0, used unchanged.
+The IDS was written for this sample. Generated by ids-review.</footer>
+</div></body></html>"""
+
+
+def write(review: dict) -> str:
+    OUT.mkdir(exist_ok=True)
+    p = OUT / "report.html"
+    p.write_text(render(review))
+    return str(p)

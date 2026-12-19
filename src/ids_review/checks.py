@@ -1,0 +1,196 @@
+"""Single-model checks: the IDS (deterministic), and the values behind its passes (evidence for judgement).
+
+IDS checks that a value exists and has the right type. It can't tell a real fire rating from the parameter's name
+exported as its value, or a classification reference from an empty one. `hollow_passes` profiles the values of
+every requirement that passed, so a reviewer (Claude, or a person) can judge whether the pass means anything.
+"""
+
+from __future__ import annotations
+
+import re
+from collections import Counter
+from functools import cache
+
+import ifcopenshell
+import ifcopenshell.util.classification
+import ifcopenshell.util.element
+from ifctester import ids
+
+from .models import IDS_FILE, open_model
+
+PLACEHOLDERS = {"", "-", "--", "n/a", "na", "none", "tbd", "tba", "xx", "xxx", "?", "default", "value", "0"}
+
+
+# ---------- the IDS run ----------
+
+
+@cache
+def ids_run(discipline: str) -> ids.Ids:
+    """The IDS validated against one model (cached: the model stays open for the results to point into)."""
+    doc = ids.open(str(IDS_FILE))
+    doc.validate(open_model(discipline))
+    return doc
+
+
+def facet_label(facet) -> str:
+    name = type(facet).__name__
+    if name == "Property":
+        return f"{facet.propertySet}.{facet.baseName}"
+    if name == "Attribute":
+        return f"attribute {facet.name}"
+    if name == "Classification":
+        return f"classification {facet.system or ''}".strip()
+    if name == "PartOf":
+        return f"part of {facet.name}"
+    if name == "Material":
+        return "material"
+    if name == "Entity":
+        return facet.name
+    return name
+
+
+def element_ref(e: ifcopenshell.entity_instance) -> dict:
+    return {
+        "global_id": getattr(e, "GlobalId", None),
+        "class": e.is_a(),
+        "name": getattr(e, "Name", None),
+        "tag": getattr(e, "Tag", None),
+    }
+
+
+def ids_summary(discipline: str, samples: int = 3) -> list[dict]:
+    """Every specification that applies to this model: counts, and a few failing elements per requirement."""
+    out = []
+    for spec in ids_run(discipline).specifications:
+        applicable = len(spec.applicable_entities)
+        if not applicable:
+            continue
+        failed = len(spec.failed_entities)
+        out.append(
+            {
+                "specification": spec.name,
+                "description": spec.description,
+                "applies_to": ", ".join(facet_label(f) for f in spec.applicability),
+                "applicable": applicable,
+                "passed": applicable - failed,
+                "failed": failed,
+                "requirements": [
+                    {
+                        "requirement": facet_label(r),
+                        "failed": len(r.failures),
+                        "samples": [{**element_ref(f["element"]), "reason": f["reason"]} for f in r.failures[:samples]],
+                    }
+                    for r in spec.requirements
+                ],
+            }
+        )
+    return out
+
+
+def ids_failures(discipline: str, specification: str, limit: int = 20, offset: int = 0) -> dict:
+    """Failing elements of one specification, a page at a time."""
+    for spec in ids_run(discipline).specifications:
+        if spec.name.lower() == specification.lower():
+            rows = [
+                {**element_ref(f["element"]), "requirement": facet_label(r), "reason": f["reason"]}
+                for r in spec.requirements
+                for f in r.failures
+            ]
+            return {"specification": spec.name, "total": len(rows), "offset": offset, "items": rows[offset : offset + limit]}
+    names = [s.name for s in ids_run(discipline).specifications]
+    raise KeyError(f"No specification {specification!r}. Specifications: {names}")
+
+
+# ---------- the values behind the passes ----------
+
+
+def _squash(s: str) -> str:
+    return re.sub(r"[^a-z0-9]", "", s.lower())
+
+
+def profile_values(elements, pset: str, prop: str, limit: int = 10) -> dict:
+    """Distinct values of one property over some elements, with flags a reviewer should look at."""
+    values = Counter()
+    missing = 0
+    for e in elements:
+        v = ifcopenshell.util.element.get_pset(e, pset, prop)
+        if v is None:
+            missing += 1
+        else:
+            values[str(v).strip()] += 1
+    total = sum(values.values())
+    flags = []
+    for v, n in values.items():
+        if _squash(v) == _squash(prop) or _squash(v) == _squash(re.sub(r"(?<!^)(?=[A-Z])", " ", prop)):
+            flags.append(f"placeholder: {n} of {total} values are the property's own name ({v!r})")
+        elif v.lower() in PLACEHOLDERS:
+            flags.append(f"placeholder: {n} of {total} values are {v!r}")
+    if total >= 10 and len(values) == 1:
+        flags.append(f"uniform: every value is {next(iter(values))!r}")
+    return {
+        "property": f"{pset}.{prop}",
+        "elements": total + missing,
+        "with_value": total,
+        "missing": missing,
+        "distinct": len(values),
+        "values": [{"value": v, "count": n} for v, n in values.most_common(limit)],
+        "flags": flags,
+    }
+
+
+def profile_classification(elements, system: str | None = None, limit: int = 10) -> dict:
+    """Classification references of some elements: real codes, empty codes, none."""
+    codes = Counter()
+    empty = none = 0
+    for e in elements:
+        refs = [
+            r
+            for r in ifcopenshell.util.classification.get_references(e)
+            if not system or _squash(getattr(ifcopenshell.util.classification.get_classification(r), "Name", "") or "") == _squash(system)
+        ]
+        if not refs:
+            none += 1
+        elif not any((r.ItemReference or "").strip() for r in refs):
+            empty += 1
+        else:
+            codes[next((r.ItemReference or "").strip() for r in refs if (r.ItemReference or "").strip())] += 1
+    coded = sum(codes.values())
+    total = coded + empty + none
+    flags = []
+    if empty:
+        flags.append(f"empty: {empty} of {total} references have no code (they pass IDS, but classify nothing)")
+    return {
+        "classification": system or "any",
+        "elements": total,
+        "coded": coded,
+        "empty_code": empty,
+        "none": none,
+        "codes": [{"value": v, "count": n} for v, n in codes.most_common(limit)],
+        "flags": flags,
+    }
+
+
+def value_profile(discipline: str, entity: str, pset: str, prop: str, limit: int = 10) -> dict:
+    m = open_model(discipline)
+    return {"discipline": discipline, "entity": entity, **profile_values(m.by_type(entity), pset, prop, limit)}
+
+
+def hollow_passes(discipline: str) -> list[dict]:
+    """Requirements that passed IDS whose values look empty, placeholder or suspiciously uniform."""
+    found = []
+    for spec in ids_run(discipline).specifications:
+        for r in spec.requirements:
+            passed = list(r.passed_entities)
+            if not passed:
+                continue
+            kind = type(r).__name__
+            if kind == "Property" and isinstance(r.propertySet, str) and isinstance(r.baseName, str):
+                p = profile_values(passed, r.propertySet, r.baseName)
+            elif kind == "Classification":
+                p = profile_classification(passed, r.system if isinstance(r.system, str) else None)
+            else:
+                continue
+            if p["flags"]:
+                found.append({"specification": spec.name, "requirement": facet_label(r), "passed": len(passed), **p})
+    return found
+

@@ -1,0 +1,8 @@
+{
+  "mcpServers": {
+    "ids-review": {
+      "command": "uv",
+      "args": ["run", "--directory", ".", "ids-review-mcp"]
+    }
+  }
+}

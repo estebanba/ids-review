@@ -1,0 +1,184 @@
+# ids-review
+
+Claude reviews IFC models against their IDS. The deterministic checks run first; then Claude makes the judgement IDS
+can't encode, such as whether five discipline models describe the same building, and writes an issue list for
+each consultant. Built as an MCP server on IfcOpenShell and IfcTester.
+
+![The review report: "Can these five models be federated? Not yet."](docs/report.png)
+
+**Status: first draft, 18 Dec 2026.** The checks, the MCP server (13 tools) and the report work end to end on the
+sample models. See [Known limits](#known-limits) and [Open items](#open-items).
+
+## Why
+
+An IDS (Information Delivery Specification) checks one model against a specification: does every door have a fire
+rating, does every space have a name. That is necessary, and it can be automated. Two kinds of problem get through:
+
+- **Hollow passes.** IDS checks that a value exists and has the right type, not that it means anything. In the
+  sample, all 254 doors pass "has a fire rating". Every one of them has the value `"Fire Rating"`: the parameter's
+  name, exported as its value.
+- **Questions across files.** IDS reads one file, so it can't ask whether the HVAC model uses the architect's
+  storeys, rooms and site. Those are the questions that decide whether models can be combined.
+
+ids-review runs the IDS, profiles the values behind every pass, compares the models with each other, and hands the
+evidence to Claude through MCP. Claude decides what matters, groups findings by cause and by who has to act, and
+records the issues. Then a report shows the answer, the issues and the evidence on one page.
+
+## What it found in the sample
+
+The sample is a real two-storey medical-dental clinic (redacted), delivered as five Revit exports: architectural,
+structural, HVAC, plumbing, electrical. IDS passed 95.4% of 12,206 checks. The review still answers **"Not yet"**,
+with 13 issues for 5 consultants, 2 of them blocking:
+
+| Finding | IDS saw it? |
+|---|---|
+| Plumbing and electrical name the storeys "Level 1/2"; the other three "First/Second Floor" | no (one file at a time) |
+| The HVAC site is 16.3 km from the other four | no |
+| Rooms 2AC1 and 2AC1-A have their names swapped in the HVAC model: the corridor is served as a void | no |
+| HVAC rewrote 10 room numbers (2C01 → SC01 …) and misses 15 rooms, including the mechanical penthouse | no |
+| All 254 door fire ratings are the text "Fire Rating" | passed |
+| No architectural wall is load-bearing; the structural model has 18 | passed |
+| Plumbing (119 of 119) and electrical (1,389 of 2,081) classification references have no code | passed |
+| 461 bar joists have no material (one family) | failed, correctly |
+| 102 accessories (grab bars, mirrors …) exported as flow terminals | failed, for the wrong reason: the class is wrong, not the classification |
+
+The issues in `out/issues.json` and the report were written by Claude (a Claude Code session) through this
+server's tools over stdio. That session called the tools from a script, not from a chat with the server connected
+(see Open items 1).
+
+## How it works
+
+```
+models/*.ifc ──▶ checks.py      IDS via IfcTester; the values behind each pass (hollow_passes, value_profile)
+            └──▶ federation.py  storeys, units, site and true north, rooms matched by number
+                       │
+                       ▼
+                 server.py  ──MCP (stdio)──▶  Claude: judges, groups by cause, record_issue
+                       │                                        │
+                       ▼                                        ▼
+                 report.py  ◀──────────────────────────  out/issues.json
+                 out/report.html
+```
+
+- **Tools return evidence, not models.** Every tool returns a summary, or a filtered and paged list with counts.
+  No tool returns geometry or dumps a model. The largest answer is about 4,000 characters (`scripts/smoke_mcp.py`
+  enforces a 20,000-character ceiling).
+- **Each model is opened once per process and kept open.** IfcTester's results point into the open file.
+- **The checks are deterministic; the issues are judgement.** The report keeps them apart: the issues first, then
+  the evidence they rest on.
+
+### MCP tools
+
+| Tool | Returns |
+|---|---|
+| `list_models` | Discipline, file, authoring tool, schema, unit, counts of storeys, spaces and elements |
+| `run_ids` | Per IDS specification: checked, passed, failed, a few failing examples |
+| `ids_failures` | The failing elements of one specification, paged (GlobalId, class, name, reason) |
+| `hollow_passes` | Passed requirements whose values are placeholders, uniform, or classification references without a code |
+| `value_profile` | Distinct values of any property over a class, with counts and flags |
+| `compare_storeys` | Every level (in metres), with each model's storey name at it |
+| `compare_georeference` | Unit, site latitude/longitude, distance from the reference site, site origin, true north |
+| `compare_spaces` | Rooms matched to the reference by number, each difference classified (renamed, renumbered, missing, extra, spelling, punctuation) |
+| `record_issue`, `list_issues`, `remove_issue`, `clear_issues` | The issue list |
+| `build_report` | Runs all checks and writes `out/report.html` with the issues |
+
+The server's instructions give Claude the review order: IDS, then hollow passes, then cross-model checks, then
+judgement and issues.
+
+## Setup
+
+Requirements: [uv](https://docs.astral.sh/uv/), Python 3.12.
+
+```sh
+uv sync
+uv run python scripts/fetch_models.py   # the sample models (~120 MB) into models/, not committed
+uv run python scripts/build_ids.py      # writes ids/clinic.ids (already in the repo)
+```
+
+## Use
+
+**The checks alone (no Claude):**
+
+```sh
+uv run ids-review      # out/review.json and out/report.html, about 2 seconds
+```
+
+**With Claude Code:** open a session in this folder. `.mcp.json` registers the server (approve it once). Then ask:
+
+> Can these five models be federated? Review them and record what each consultant has to fix.
+
+**With Claude Desktop:** add to `claude_desktop_config.json`:
+
+```json
+{ "mcpServers": { "ids-review": { "command": "uv", "args": ["run", "--directory", "/path/to/ids-review", "ids-review-mcp"] } } }
+```
+
+**Smoke test** (starts the server over stdio and calls every read tool):
+
+```sh
+uv run python scripts/smoke_mcp.py
+```
+
+## Repository
+
+| Path | What it is |
+|---|---|
+| `src/ids_review/models.py` | Finds the models, opens each once, summarises it |
+| `src/ids_review/checks.py` | The IDS run, failures, value profiles, hollow passes |
+| `src/ids_review/federation.py` | Storeys, georeference, rooms across models |
+| `src/ids_review/issues.py` | The issue store (`out/issues.json`) |
+| `src/ids_review/review.py`, `report.py` | The whole review as JSON, and as the HTML page |
+| `src/ids_review/server.py` | The MCP server (MCP Python SDK 2.x, `MCPServer`) |
+| `src/ids_review/cli.py` | `ids-review`: checks and report without Claude |
+| `scripts/build_ids.py` | Generates `ids/clinic.ids` with IfcTester (IDS 1.0, IFC2X3) |
+| `scripts/fetch_models.py` | Downloads the sample models |
+| `scripts/smoke_mcp.py` | Protocol-level smoke test |
+| `docs/DECISIONS.md`, `docs/HANDOFF.md` | Why it is built this way; where it stands and how to continue |
+
+## Checks (18 Dec 2026)
+
+- `uv run ids-review`: 5 models, 12,206 IDS checks (563 failed), 6 hollow passes, 4 inconsistent levels,
+  6 georeference flags, 66 room differences, in 1.8 s.
+- `scripts/smoke_mcp.py`: 13 tools listed, 10 read calls OK. The first call takes 1.2 s (it opens the models);
+  the rest take under 0.3 s.
+- The counts behind each issue were checked independently with IfcOpenShell queries: door fire ratings, wall
+  flags, classification codes, beam families, storeys, units, latitudes.
+- `scripts/fetch_models.py` re-downloaded a model byte-identical to the original.
+- Report viewed in Chrome at 1280 px light and dark, and at 390 px: no sideways scrolling; wide tables scroll in
+  their own box.
+
+## Known limits
+
+1. One project only. The IDS path (`ids/clinic.ids`), the reference discipline and the report title are fixed in
+   code.
+2. Rooms are matched by number. A renumbering scheme like 2C01 → SC01 is reported as missing plus extra; it took
+   Claude's judgement to see the pattern.
+3. Hollow-pass detection is a few heuristics: the property's own name as value, common placeholders, one value for
+   every element (10 or more), empty classification codes.
+4. Georeference reads `IfcSite` only (IFC2X3). `IfcMapConversion` (IFC4 and later) isn't read yet.
+5. No geometry: no clashes, no overlaps, no 3D view.
+6. Issues live in a JSON file. There is no BCF export.
+7. There are no unit tests. The smoke test covers the protocol, and the checks were verified by hand (above).
+8. The report loads Archivo from Google Fonts; offline it falls back to the system font.
+
+## Open items
+
+1. Run the review live: a Claude Code session in this folder with the server connected, from the prompt to the
+   report. Record it as the demo.
+2. Create the GitHub repository (private first), commit, then make it public.
+3. Make the project configurable: IDS path, reference discipline and title as CLI options and environment.
+4. Second round: tighten the IDS as issue 13 proposes, re-run, and show which findings IDS now catches by itself.
+5. BCF export of the issues, with the GlobalIds as viewpoints' components.
+6. A 3D view that highlights an issue's elements. The design-build-lab workbench viewer can do it since 18 Dec:
+   `http://127.0.0.1:5430/#/<project>?select=<GlobalId>,<GlobalId>`. Two things are missing first: the viewer
+   only opens models inside design-build-lab (its open item 4), and issues here hold GlobalIds only as free text in
+   the evidence. They need an `elements` field in `record_issue` so the report can link to the viewer.
+7. Compare the models with the dataset's COBie handover spreadsheet (in the same source folder).
+8. Another model as a second project, once its GlobalIds are stable between builds.
+9. A project page on the portfolio.
+
+## Sample data
+
+Medical-Dental Clinic: BSI (2020) "Medical-Dental Test Files," buildingSMART International,
+https://github.com/buildingsmart-community/Community-Sample-Test-Files. Licence: CC BY 4.0. The files are used
+unchanged and are not part of this repository. The IDS (`ids/clinic.ids`) was written for this sample.
