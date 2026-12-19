@@ -27,8 +27,8 @@ records the issues. Then a report shows the answer, the issues and the evidence 
 ## What it found in the sample
 
 The sample is a real two-storey medical-dental clinic (redacted), delivered as five Revit exports: architectural,
-structural, HVAC, plumbing, electrical. IDS passed 95.4% of 12,206 checks. The review still answers **"Not yet"**,
-with 13 issues for 5 consultants, 2 of them blocking:
+structural, HVAC, plumbing, electrical. IDS passed 95.4% of 12,206 checks. The review still answers **"Not yet"**.
+These are the findings, from two reviews of the same evidence (see below):
 
 | Finding | IDS saw it? |
 |---|---|
@@ -42,9 +42,12 @@ with 13 issues for 5 consultants, 2 of them blocking:
 | 461 bar joists have no material (one family) | failed, correctly |
 | 102 accessories (grab bars, mirrors …) exported as flow terminals | failed, for the wrong reason: the class is wrong, not the classification |
 
-The issues in `out/issues.json` and the report were written by Claude (a Claude Code session) through this
-server's tools over stdio. That session called the tools from a script, not from a chat with the server connected
-(see Open items 1).
+**Who wrote the issues.** On 19 Dec a Claude Code session ran the review unattended. It was connected to this
+server, had only its tools, and got one prompt. It took 91 seconds and 32 tool calls, and recorded 16 issues for
+5 consultants, 4 of them blocking. The report and screenshots show that run. A scripted review the day before
+reached the same core findings with different severities and groupings; it read three findings more deeply (the
+terminals' wrong class, the swap, the default location) and made none of the live run's two factual slips. Both are
+compared in [docs/LIVE_RUN_2026-12-19.md](docs/LIVE_RUN_2026-12-19.md).
 
 ## How it works
 
@@ -134,8 +137,9 @@ uv run python scripts/smoke_mcp.py
 | `scripts/fetch_models.py` | Downloads the sample models |
 | `scripts/smoke_mcp.py` | Protocol-level smoke test |
 | `docs/DECISIONS.md`, `docs/HANDOFF.md` | Why it is built this way; where it stands and how to continue |
+| `docs/LIVE_RUN_2026-12-19.md` | The first unattended review in Claude Code, compared with the scripted one |
 
-## Checks (18 Dec 2026)
+## Checks (18 and 19 Dec 2026)
 
 - `uv run ids-review`: 5 models, 12,206 IDS checks (563 failed), 6 hollow passes, 4 inconsistent levels,
   6 georeference flags, 66 room differences, in 1.8 s.
@@ -144,6 +148,8 @@ uv run python scripts/smoke_mcp.py
 - The counts behind each issue were checked independently with IfcOpenShell queries: door fire ratings, wall
   flags, classification codes, beam families, storeys, units, latitudes.
 - `scripts/fetch_models.py` re-downloaded a model byte-identical to the original.
+- Live review, 19 Dec 2026: Claude Code 2.1.325 with `claude-opus-5-5`, only the ids-review tools allowed. 91 s,
+  32 tool calls, 16 issues, report built (US$0.62).
 - Report viewed in Chrome at 1280 px light and dark, and at 390 px: no sideways scrolling; wide tables scroll in
   their own box.
 
@@ -163,8 +169,9 @@ uv run python scripts/smoke_mcp.py
 
 ## Open items
 
-1. Run the review live: a Claude Code session in this folder with the server connected, from the prompt to the
-   report. Record it as the demo.
+1. Record an interactive run as the demo video. The headless run (19 Dec) is documented; a screen capture isn't.
+   Then act on its follow-ups: group consultants by source model, give swapped room pairs their own kind
+   ([docs/LIVE_RUN_2026-12-19.md](docs/LIVE_RUN_2026-12-19.md)).
 2. Make the repository public (private on GitHub since 19 Dec 2026: estebanba/ids-review).
 3. Make the project configurable: IDS path, reference discipline and title as CLI options and environment.
 4. Second round: tighten the IDS as issue 13 proposes, re-run, and show which findings IDS now catches by itself.
