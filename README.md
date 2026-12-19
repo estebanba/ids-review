@@ -183,6 +183,10 @@ uv run python scripts/smoke_mcp.py
 7. Compare the models with the dataset's COBie handover spreadsheet (in the same source folder).
 8. Another model as a second project, once its GlobalIds are stable between builds.
 9. A project page on the portfolio.
+10. An app around this library: a review desk where Claude drafts and the coordinator decides. Started 19 Dec
+    2026 in its own repository, [ids-review-app](https://github.com/estebanba/ids-review-app). Its step 1 changes
+    this repo: a `Project` object instead of global paths, a tool registry shared by the MCP server and the app,
+    a pluggable issue store.
 
 ## Sample data
 
