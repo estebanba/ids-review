@@ -82,11 +82,20 @@ models/*.ifc ──▶ checks.py      IDS via IfcTester; the values behind each 
 | `compare_storeys` | Every level (in metres), with each model's storey name at it |
 | `compare_georeference` | Unit, site latitude/longitude, distance from the reference site, site origin, true north |
 | `compare_spaces` | Rooms matched to the reference by number, each difference classified (renamed, renumbered, missing, extra, spelling, punctuation) |
-| `record_issue`, `list_issues`, `remove_issue`, `clear_issues` | The issue list |
+| `record_issue`, `list_issues`, `remove_issue`, `clear_issues` | The issue list. `record_issue` takes element selectors (below) |
 | `build_report` | Runs all checks and writes `out/report.html` with the issues |
 
 The server's instructions give Claude the review order: IDS, then hollow passes, then cross-model checks, then
-judgement and issues.
+judgement and issues. They also carry the follow-ups of the live run: group teams by source model, ask whether an
+IDS failure is a wrong IFC class, give a tighter IDS rule for each hollow pass, check facts against the tools. They
+are written for both cases: a design team checking its own models before release, or a coordinator receiving them.
+
+**Element selectors** (`elements` in `record_issue`, `src/ids_review/elements.py`): each issue can say which
+elements it is about, one selector per model, in the terms the tools use: an IDS specification's failed or passed
+elements (optionally one property), storeys by name, rooms by number, the rooms `compare_spaces` finds different,
+GlobalIds, a class, or the whole model. Selectors are checked when the issue is recorded (a wrong one is refused
+with what is wrong), kept with the issue (short, even for 2,081 elements), and shown in the report with their
+counts. `elements.resolve` gives the GlobalIds to a viewer.
 
 ## Setup
 
@@ -129,6 +138,7 @@ uv run python scripts/smoke_mcp.py
 | `src/ids_review/models.py` | Finds the models, opens each once, summarises it |
 | `src/ids_review/checks.py` | The IDS run, failures, value profiles, hollow passes |
 | `src/ids_review/federation.py` | Storeys, georeference, rooms across models |
+| `src/ids_review/criteria.py` | What a review checks: the IDS as written, the checks beyond it, the method the server's instructions are written from |
 | `src/ids_review/issues.py` | The issue store (`out/issues.json`) |
 | `src/ids_review/review.py`, `report.py` | The whole review as JSON, and as the HTML page |
 | `src/ids_review/server.py` | The MCP server (MCP Python SDK 2.x, `MCPServer`) |
@@ -139,12 +149,17 @@ uv run python scripts/smoke_mcp.py
 | `docs/DECISIONS.md`, `docs/HANDOFF.md` | Why it is built this way; where it stands and how to continue |
 | `docs/LIVE_RUN_2026-12-19.md` | The first unattended review in Claude Code, compared with the scripted one |
 
-## Checks (18 and 19 Dec 2026)
+## Checks (18 to 20 Dec 2026)
 
 - `uv run ids-review`: 5 models, 12,206 IDS checks (563 failed), 6 hollow passes, 4 inconsistent levels,
   6 georeference flags, 66 room differences, in 1.8 s.
 - `scripts/smoke_mcp.py`: 13 tools listed, 10 read calls OK. The first call takes 1.2 s (it opens the models);
-  the rest take under 0.3 s.
+  the rest take under 0.3 s. Since 20 Dec it also records an issue with selectors in a scratch home (counts 254 and
+  the whole model) and checks that a wrong selector is refused.
+- Element selectors, 20 Dec 2026, in a live run started from IfcClerk (Claude Code, Opus 5.5, 138 s, 33 tool calls,
+  15 issues): every issue named its elements, and named them narrowly: the storeys "Level 1", "Level 2" and
+  "Roof - Mech", the 16 HVAC rooms that differ by number or name, the 102 failing terminals, the 254 doors that
+  passed with a placeholder.
 - The counts behind each issue were checked independently with IfcOpenShell queries: door fire ratings, wall
   flags, classification codes, beam families, storeys, units, latitudes.
 - `scripts/fetch_models.py` re-downloaded a model byte-identical to the original.
@@ -170,21 +185,20 @@ uv run python scripts/smoke_mcp.py
 ## Open items
 
 1. Record an interactive run as the demo video. The headless run (19 Dec) is documented; a screen capture isn't.
-   Then act on its follow-ups: group consultants by source model, give swapped room pairs their own kind
-   ([docs/LIVE_RUN_2026-12-19.md](docs/LIVE_RUN_2026-12-19.md)).
+   Its follow-ups are in the server instructions since 20 Dec, except one: give swapped room pairs their own kind
+   in `compare_spaces` ([docs/LIVE_RUN_2026-12-19.md](docs/LIVE_RUN_2026-12-19.md)).
 2. Make the repository public (private on GitHub since 19 Dec 2026: estebanba/ids-review).
 3. Make the project configurable: IDS path, reference discipline and title as CLI options and environment.
 4. Second round: tighten the IDS as issue 13 proposes, re-run, and show which findings IDS now catches by itself.
 5. BCF export of the issues, with the GlobalIds as viewpoints' components.
-6. A 3D view that highlights an issue's elements. The design-build-lab workbench viewer can do it since 18 Dec:
-   `http://127.0.0.1:5430/#/<project>?select=<GlobalId>,<GlobalId>`. Two things are missing first: the viewer
-   only opens models inside design-build-lab (its open item 4), and issues here hold GlobalIds only as free text in
-   the evidence. They need an `elements` field in `record_issue` so the report can link to the viewer.
+6. A 3D view that highlights an issue's elements: IfcClerk has one, fed by the element selectors (20 Dec). The
+   static report could link to a viewer too (the design-build-lab workbench takes `?select=<GlobalId>,...`).
 7. Compare the models with the dataset's COBie handover spreadsheet (in the same source folder).
 8. Another model as a second project, once its GlobalIds are stable between builds.
 9. A project page on the portfolio.
 10. An app around this library: a review desk where Claude drafts and the coordinator decides. Started 19 Dec
-    2026 in its own repository, [ids-review-app](https://github.com/estebanba/ids-review-app). Its step 1 changes
+    2026 in its own repository, [ifc-clerk](https://github.com/estebanba/ifc-clerk) (IfcClerk); it runs this server
+    for live reviews and uses the element selectors. Its step 1 changes
     this repo: a `Project` object instead of global paths, a tool registry shared by the MCP server and the app,
     a pluggable issue store.
 

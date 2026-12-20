@@ -123,6 +123,9 @@ def issues_section(items: list[dict]) -> str:
         out.append(f"<div class='consultant'><h3>{e(consultant)} <span>{counts}</span></h3>")
         for i in rows:
             models = f"<p class='tags'>{e(', '.join(i['models']))}</p>" if i.get("models") else ""
+            if i.get("elements"):
+                picked = "; ".join(f"{x['discipline']}: {x['label']}" + (f" ({num(x['count'])})" if x.get("count") else "") for x in i["elements"])
+                models = f"<p class='tags'>Elements: {e(picked)}</p>"
             out.append(
                 f"<div class='issue'><span class='sev {e(i['severity'])}' title='{e(i['severity'])}'></span><div>"
                 f"<p class='t'>{e(i['title'])}</p><p>{e(i['detail'])}</p><p class='ev'>Evidence: {e(i['evidence'])}</p>{models}</div></div>"

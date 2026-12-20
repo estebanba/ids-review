@@ -1,4 +1,6 @@
 """Smoke test over the real protocol: start the MCP server on stdio, call every read tool, check answers and sizes.
+Then record an issue with element selectors (and one with a wrong selector, which must be refused) in a scratch
+IDS_REVIEW_HOME, so out/issues.json here is never touched.
 
     uv run python scripts/smoke_mcp.py
 
@@ -10,8 +12,11 @@ from __future__ import annotations
 
 import asyncio
 import json
+import os
 import sys
+import tempfile
 import time
+from pathlib import Path
 
 from mcp import ClientSession
 from mcp.client.stdio import StdioServerParameters, stdio_client
@@ -28,6 +33,27 @@ CALLS = [
     ("compare_georeference", {}),
     ("compare_spaces", {"discipline": "HVAC", "kinds": ["different_name", "renumbered"]}),
     ("list_issues", {}),
+]
+
+
+ROOT = Path(__file__).resolve().parents[1]
+WRITES = [
+    (
+        "record_issue",
+        {
+            "consultant": "Architect",
+            "title": "Smoke: door fire ratings",
+            "detail": "test",
+            "evidence": "test",
+            "elements": [
+                {"discipline": "Architectural", "specification": "Doors have a fire rating", "which": "passed"},
+                {"discipline": "HVAC"},
+            ],
+        },
+        True,
+    ),
+    ("record_issue", {"consultant": "x", "title": "bad", "detail": "x", "evidence": "x", "elements": [{"discipline": "Nowhere"}]}, False),
+    ("list_issues", {}, True),
 ]
 
 
@@ -52,6 +78,25 @@ async def main() -> int:
                 print(f"{'ok  ' if ok else 'FAIL'} {name:22} {len(body):>7,} chars {time.time() - t:5.2f}s  {json.dumps(args)[:60]}")
                 if result.is_error:
                     print("     ", body[:300])
+
+    # writes, in a scratch home that links the models and the IDS
+    with tempfile.TemporaryDirectory() as home:
+        for d in ("models", "ids"):
+            os.symlink(ROOT / d, Path(home) / d)
+        params = StdioServerParameters(command="uv", args=["run", "--directory", str(ROOT), "ids-review-mcp"], env=os.environ | {"IDS_REVIEW_HOME": home})
+        async with stdio_client(params) as (read, write):
+            async with ClientSession(read, write) as session:
+                await session.initialize()
+                for name, args, should_pass in WRITES:
+                    result = await session.call_tool(name, args)
+                    body = text_of(result)
+                    ok = result.is_error != should_pass and len(body) <= MAX_CHARS
+                    if ok and name == "record_issue" and should_pass:
+                        counts = [e["count"] for e in json.loads(body)["elements"]]
+                        ok = counts == [254, 0]
+                    failures += not ok
+                    note = "refused as it should be" if not should_pass and result.is_error else body[:70].replace("\n", " ")
+                    print(f"{'ok  ' if ok else 'FAIL'} {name:22} {len(body):>7,} chars        {note}")
     return 1 if failures else 0
 
 

@@ -38,3 +38,17 @@ Confirmed decisions, with the reason. Date and who decided in brackets.
     then the evidence.
 13. **MCP Python SDK 2.x** (18 Dec 2026). Current at setup. FastMCP is called `MCPServer` there
     (`mcp.server.mcpserver`).
+14. **Issues name their elements with selectors** (20 Dec 2026, Esteban's OK from the IfcClerk session). `record_issue`
+    takes `elements`: per model, an IDS specification's failed or passed elements (optionally one property), storeys
+    by name, rooms by number, the rooms that differ from the reference, GlobalIds, a class, or the whole model. The
+    selectors use the terms the tools answer in, so the agent can be precise without lists of GlobalIds it never
+    saw; they are checked on recording and kept instead of GlobalIds, so an issue stays short. Guessing the elements
+    from the evidence text (what IfcClerk did before) stays only as a fallback for issues without selectors.
+15. **Server instructions for both sides of an exchange** (20 Dec 2026, Esteban's OK). The instructions address a
+    design team checking its own models before release as well as a coordinator, and carry the live run's
+    follow-ups (source models, wrong IFC class, a tighter rule per hollow pass, facts checked against the tools,
+    elements named narrowly).
+16. **What a review checks, in one place** (20 Dec 2026, Esteban's OK, for IfcClerk's "What's checked" page).
+    `criteria.py` holds the IDS's specifications as written (read without a model), the checks beyond the IDS, and
+    the reviewer's method. The server's instructions are written from the method, so an app that shows it shows
+    what the agent is told. The checks stay evidence and the method judgement; they are separate lists.

@@ -9,6 +9,7 @@ from __future__ import annotations
 import json
 from datetime import datetime, timezone
 
+from . import elements as selectors
 from .models import OUT
 
 FILE = OUT / "issues.json"
@@ -24,9 +25,13 @@ def _save(items: list[dict]) -> None:
     FILE.write_text(json.dumps(items, indent=2, ensure_ascii=False))
 
 
-def record(consultant: str, title: str, detail: str, evidence: str, severity: str = "major", models: list[str] | None = None) -> dict:
+def record(
+    consultant: str, title: str, detail: str, evidence: str, severity: str = "major", models: list[str] | None = None, elements: list[dict] | None = None
+) -> dict:
+    """`elements`: selectors for the elements the issue is about (see elements.py), checked before the issue is kept."""
     if severity not in SEVERITIES:
         raise ValueError(f"severity must be one of {SEVERITIES}")
+    checked = selectors.check(elements)
     items = load()
     issue = {
         "id": max((i["id"] for i in items), default=0) + 1,
@@ -35,7 +40,8 @@ def record(consultant: str, title: str, detail: str, evidence: str, severity: st
         "title": title.strip(),
         "detail": detail.strip(),
         "evidence": evidence.strip(),
-        "models": models or [],
+        "models": models or sorted({e["discipline"] for e in checked}),
+        "elements": checked,
         "recorded": datetime.now(timezone.utc).isoformat(timespec="seconds"),
     }
     _save(items + [issue])

@@ -11,20 +11,10 @@ from __future__ import annotations
 
 from mcp.server.mcpserver import MCPServer
 
-from . import checks, federation, issues, report, review
+from . import checks, criteria, federation, issues, report, review
 from .models import REFERENCE, disciplines, summary
 
-INSTRUCTIONS = f"""You review IFC discipline models for a coordinator. Work in this order:
-1. list_models, then run_ids for each model: the deterministic requirements.
-2. hollow_passes: requirements that passed IDS but whose values are empty, placeholders or suspiciously uniform.
-   Use value_profile to compare the same property across models (e.g. load-bearing walls in architecture vs structure).
-3. compare_storeys, compare_georeference, compare_spaces: whether the models describe the same building.
-   {REFERENCE} is the reference model.
-4. Judge: which differences matter, which share a cause, who has to act. Spelling differences in room names are
-   minor; a storey named differently or a site in another place blocks federation.
-5. record_issue once per thing a consultant has to fix or decide, with the evidence (counts, examples, GlobalIds).
-   One issue per cause, not per element. Then build_report.
-Don't invent facts the tools didn't return. Say when something is a judgement."""
+INSTRUCTIONS = criteria.instructions()
 
 mcp = MCPServer("ids-review", instructions=INSTRUCTIONS)
 
@@ -88,11 +78,26 @@ def compare_spaces(discipline: str, kinds: list[str] | None = None, limit: int =
 
 
 @mcp.tool()
-def record_issue(consultant: str, title: str, detail: str, evidence: str, severity: str = "major", models: list[str] | None = None) -> dict:
-    """Write one issue for the consultant who has to act (e.g. "Architect", "MEP engineer", "Structural engineer").
-    severity: blocker (prevents federation), major (fix before the next exchange), minor (clean up).
-    detail: what is wrong and what to do. evidence: the counts and examples from the tools."""
-    return issues.record(consultant, title, detail, evidence, severity, models)
+def record_issue(
+    consultant: str,
+    title: str,
+    detail: str,
+    evidence: str,
+    severity: str = "major",
+    models: list[str] | None = None,
+    elements: list[dict] | None = None,
+) -> dict:
+    """Write one issue for the team that has to act (e.g. "Architect", "MEP engineer", "Structural engineer").
+    severity: blocker (the models can't be released or federated as they are), major (fix before the next exchange),
+    minor (clean up). detail: what is wrong and what to do. evidence: the counts and examples from the tools.
+    elements: which elements the issue is about, one selector per model, each with "discipline" and one of
+      "specification": "<IDS name>" with "which": failed|passed|applicable (and "property": "<Pset.Property>" when
+      the specification checks several properties and the issue is about one); "storeys": ["<name>", ...];
+      "rooms": ["<number>", ...]; "room_differences": true or a list of compare_spaces kinds;
+      "global_ids": [...]; "entity": "IfcDoor" (every element of the class); or only "discipline" for the whole model
+      (site, units, true north). Use the narrowest one that fits: the storeys or rooms concerned, not every storey
+      or room. The selectors are checked; the answer gives each one's label and element count."""
+    return issues.record(consultant, title, detail, evidence, severity, models, elements)
 
 
 @mcp.tool()
