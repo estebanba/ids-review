@@ -67,6 +67,11 @@ models/*.ifc ──▶ checks.py      IDS via IfcTester; the values behind each 
   No tool returns geometry or dumps a model. The largest answer is about 4,000 characters (`scripts/smoke_mcp.py`
   enforces a 20,000-character ceiling).
 - **Each model is opened once per process and kept open.** IfcTester's results point into the open file.
+- **A project is one set of models and one IDS** (`models.Project`): the model files, the IDS, the output folder,
+  the reference discipline, a name and an issue store. Every check and tool takes one; left out, they use the
+  default project, this repository's folders (or `IDS_REVIEW_HOME`). An app can review several projects in one
+  process; the MCP server serves one.
+- **One list of tools** (`tools.py`): plain functions the MCP server registers and an app can call directly.
 - **The checks are deterministic; the issues are judgement.** The report keeps them apart: the issues first, then
   the evidence they rest on.
 
@@ -125,31 +130,46 @@ uv run ids-review      # out/review.json and out/report.html, about 2 seconds
 { "mcpServers": { "ids-review": { "command": "uv", "args": ["run", "--directory", "/path/to/ids-review", "ids-review-mcp"] } } }
 ```
 
-**Smoke test** (starts the server over stdio and calls every read tool):
+**Smoke test** (starts the server over stdio and calls every read tool), and the tests:
 
 ```sh
 uv run python scripts/smoke_mcp.py
+uv run pytest
+```
+
+**From Python, another set of models:**
+
+```python
+from ids_review import review, report
+from ids_review.models import Project
+from ids_review.issues import MemoryIssues
+
+p = Project.from_files({"Architectural": "a.ifc", "Structural": "s.ifc"}, "my.ids", "out-b", store=MemoryIssues())
+r = review.run(p)
+report.write(r, p, title="Release 2", issues=lambda i: i["severity"] != "minor")
 ```
 
 ## Repository
 
 | Path | What it is |
 |---|---|
-| `src/ids_review/models.py` | Finds the models, opens each once, summarises it |
+| `src/ids_review/models.py` | The project (models, IDS, output, reference, issue store); opens each model once, summarises it |
 | `src/ids_review/checks.py` | The IDS run, failures, value profiles, hollow passes |
 | `src/ids_review/federation.py` | Storeys, georeference, rooms across models |
 | `src/ids_review/criteria.py` | What a review checks: the IDS as written, the checks beyond it, the method the server's instructions are written from |
-| `src/ids_review/issues.py` | The issue store (`out/issues.json`) |
+| `src/ids_review/issues.py` | Recording issues (checked, with length limits) and the stores: `out/issues.json` by default, or in memory |
 | `src/ids_review/review.py`, `report.py` | The whole review as JSON, and as the HTML page |
-| `src/ids_review/server.py` | The MCP server (MCP Python SDK 2.x, `MCPServer`) |
+| `src/ids_review/tools.py` | The 13 tools as plain functions, each taking a project |
+| `src/ids_review/server.py` | The MCP server (MCP Python SDK 2.x, `MCPServer`): registers the tools for one project |
 | `src/ids_review/cli.py` | `ids-review`: checks and report without Claude |
 | `scripts/build_ids.py` | Generates `ids/clinic.ids` with IfcTester (IDS 1.0, IFC2X3) |
 | `scripts/fetch_models.py` | Downloads the sample models |
 | `scripts/smoke_mcp.py` | Protocol-level smoke test |
+| `tests/` | Two projects in one process (`uv run pytest`) |
 | `docs/DECISIONS.md`, `docs/HANDOFF.md` | Why it is built this way; where it stands and how to continue |
 | `docs/LIVE_RUN_2026-12-19.md` | The first unattended review in Claude Code, compared with the scripted one |
 
-## Checks (18 to 20 Dec 2026)
+## Checks (18 to 22 Dec 2026)
 
 - `uv run ids-review`: 5 models, 12,206 IDS checks (563 failed), 6 hollow passes, 4 inconsistent levels,
   6 georeference flags, 66 room differences, in 1.8 s.
@@ -165,13 +185,20 @@ uv run python scripts/smoke_mcp.py
 - `scripts/fetch_models.py` re-downloaded a model byte-identical to the original.
 - Live review, 19 Dec 2026: Claude Code 2.1.325 with `claude-opus-5-5`, only the ids-review tools allowed. 91 s,
   32 tool calls, 16 issues, report built (US$0.62).
+- Projects, 22 Dec 2026 (models, checks, issues, report and server reworked around `Project`): `uv run ids-review`
+  gives the same totals as before and the same `review.json` apart from its time and the new `project` key; the
+  report and `out/issues.json` are byte-identical apart from the time. The 13 tools' names, descriptions and input
+  schemas are identical to the old server's; the smoke test gives the same answers, character for character.
+  `uv run pytest`: 5 tests, two projects (architecture and structure; HVAC and plumbing) reviewed in one process,
+  each with its own issues and reference, the default issues untouched, a report with its own title and filter,
+  the server bound to one project.
 - Report viewed in Chrome at 1280 px light and dark, and at 390 px: no sideways scrolling; wide tables scroll in
   their own box.
 
 ## Known limits
 
-1. One project only. The IDS path (`ids/clinic.ids`), the reference discipline and the report title are fixed in
-   code.
+1. The command line and the MCP server work on one project, the repository's folders (or `IDS_REVIEW_HOME`). Other
+   projects are reviewed from Python. A project without an architectural model compares with its first discipline.
 2. Rooms are matched by number. A renumbering scheme like 2C01 → SC01 is reported as missing plus extra; it took
    Claude's judgement to see the pattern.
 3. Hollow-pass detection is a few heuristics: the property's own name as value, common placeholders, one value for
@@ -179,7 +206,8 @@ uv run python scripts/smoke_mcp.py
 4. Georeference reads `IfcSite` only (IFC2X3). `IfcMapConversion` (IFC4 and later) isn't read yet.
 5. No geometry: no clashes, no overlaps, no 3D view.
 6. Issues live in a JSON file. There is no BCF export.
-7. There are no unit tests. The smoke test covers the protocol, and the checks were verified by hand (above).
+7. The tests cover projects and the issue store, not the checks. The smoke test covers the protocol, and the
+   checks were verified by hand (above).
 8. The report loads Archivo from Google Fonts; offline it falls back to the system font.
 
 ## Open items
@@ -188,7 +216,7 @@ uv run python scripts/smoke_mcp.py
    Its follow-ups are in the server instructions since 20 Dec, except one: give swapped room pairs their own kind
    in `compare_spaces` ([docs/LIVE_RUN_2026-12-19.md](docs/LIVE_RUN_2026-12-19.md)).
 2. Make the repository public (private on GitHub since 19 Dec 2026: estebanba/ids-review).
-3. Make the project configurable: IDS path, reference discipline and title as CLI options and environment.
+3. Command-line options for a project (models folder, IDS, reference, title); Python takes them since 22 Dec.
 4. Second round: tighten the IDS as issue 13 proposes, re-run, and show which findings IDS now catches by itself.
 5. BCF export of the issues, with the GlobalIds as viewpoints' components.
 6. A 3D view that highlights an issue's elements: IfcClerk has one, fed by the element selectors (20 Dec). The
@@ -198,9 +226,9 @@ uv run python scripts/smoke_mcp.py
 9. A project page on the portfolio.
 10. An app around this library: a review desk where Claude drafts and the coordinator decides. Started 19 Dec
     2026 in its own repository, [ifc-clerk](https://github.com/estebanba/ifc-clerk) (IfcClerk); it runs this server
-    for live reviews and uses the element selectors. Its step 1 changes
-    this repo: a `Project` object instead of global paths, a tool registry shared by the MCP server and the app,
-    a pluggable issue store.
+    for live reviews and uses the element selectors. The changes it needed here are in since 22 Dec 2026: a
+    `Project` instead of global paths, one list of tools, a pluggable issue store, the report's title and issues
+    as parameters, length limits in `record_issue`.
 
 ## Sample data
 

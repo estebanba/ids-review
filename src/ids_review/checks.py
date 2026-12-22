@@ -9,14 +9,13 @@ from __future__ import annotations
 
 import re
 from collections import Counter
-from functools import cache
 
 import ifcopenshell
 import ifcopenshell.util.classification
 import ifcopenshell.util.element
 from ifctester import ids
 
-from .models import IDS_FILE, open_model
+from .models import Project, _p
 
 PLACEHOLDERS = {"", "-", "--", "n/a", "na", "none", "tbd", "tba", "xx", "xxx", "?", "default", "value", "0"}
 
@@ -24,12 +23,14 @@ PLACEHOLDERS = {"", "-", "--", "n/a", "na", "none", "tbd", "tba", "xx", "xxx", "
 # ---------- the IDS run ----------
 
 
-@cache
-def ids_run(discipline: str) -> ids.Ids:
-    """The IDS validated against one model (cached: the model stays open for the results to point into)."""
-    doc = ids.open(str(IDS_FILE))
-    doc.validate(open_model(discipline))
-    return doc
+def ids_run(discipline: str, project: Project | None = None) -> ids.Ids:
+    """The IDS validated against one model (kept with the project: the model stays open for the results to point into)."""
+    p = _p(project)
+    if discipline not in p._ids:
+        doc = ids.open(str(p.ids_file))
+        doc.validate(p.open_model(discipline))
+        p._ids[discipline] = doc
+    return p._ids[discipline]
 
 
 def facet_label(facet) -> str:
@@ -58,10 +59,10 @@ def element_ref(e: ifcopenshell.entity_instance) -> dict:
     }
 
 
-def ids_summary(discipline: str, samples: int = 3) -> list[dict]:
+def ids_summary(discipline: str, samples: int = 3, project: Project | None = None) -> list[dict]:
     """Every specification that applies to this model: counts, and a few failing elements per requirement."""
     out = []
-    for spec in ids_run(discipline).specifications:
+    for spec in ids_run(discipline, project).specifications:
         applicable = len(spec.applicable_entities)
         if not applicable:
             continue
@@ -87,9 +88,9 @@ def ids_summary(discipline: str, samples: int = 3) -> list[dict]:
     return out
 
 
-def ids_failures(discipline: str, specification: str, limit: int = 20, offset: int = 0) -> dict:
+def ids_failures(discipline: str, specification: str, limit: int = 20, offset: int = 0, project: Project | None = None) -> dict:
     """Failing elements of one specification, a page at a time."""
-    for spec in ids_run(discipline).specifications:
+    for spec in ids_run(discipline, project).specifications:
         if spec.name.lower() == specification.lower():
             rows = [
                 {**element_ref(f["element"]), "requirement": facet_label(r), "reason": f["reason"]}
@@ -97,7 +98,7 @@ def ids_failures(discipline: str, specification: str, limit: int = 20, offset: i
                 for f in r.failures
             ]
             return {"specification": spec.name, "total": len(rows), "offset": offset, "items": rows[offset : offset + limit]}
-    names = [s.name for s in ids_run(discipline).specifications]
+    names = [s.name for s in ids_run(discipline, project).specifications]
     raise KeyError(f"No specification {specification!r}. Specifications: {names}")
 
 
@@ -170,15 +171,15 @@ def profile_classification(elements, system: str | None = None, limit: int = 10)
     }
 
 
-def value_profile(discipline: str, entity: str, pset: str, prop: str, limit: int = 10) -> dict:
-    m = open_model(discipline)
+def value_profile(discipline: str, entity: str, pset: str, prop: str, limit: int = 10, project: Project | None = None) -> dict:
+    m = _p(project).open_model(discipline)
     return {"discipline": discipline, "entity": entity, **profile_values(m.by_type(entity), pset, prop, limit)}
 
 
-def hollow_passes(discipline: str) -> list[dict]:
+def hollow_passes(discipline: str, project: Project | None = None) -> list[dict]:
     """Requirements that passed IDS whose values look empty, placeholder or suspiciously uniform."""
     found = []
-    for spec in ids_run(discipline).specifications:
+    for spec in ids_run(discipline, project).specifications:
         for r in spec.requirements:
             passed = list(r.passed_entities)
             if not passed:

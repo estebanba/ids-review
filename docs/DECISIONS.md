@@ -52,3 +52,13 @@ Confirmed decisions, with the reason. Date and who decided in brackets.
     `criteria.py` holds the IDS's specifications as written (read without a model), the checks beyond the IDS, and
     the reviewer's method. The server's instructions are written from the method, so an app that shows it shows
     what the agent is told. The checks stay evidence and the method judgement; they are separate lists.
+17. **A project instead of global paths** (22 Dec 2026, Esteban's OK from the IfcClerk session, its step 15).
+    `models.Project` holds the model files, the IDS, the output folder, the reference discipline, a name (the
+    IDS title up to the colon) and an issue store; each project opens its models and runs its IDS once. Every
+    check, tool and the report take a project and fall back to the default one (the repository's folders, or
+    `IDS_REVIEW_HOME`), so the command line, the server and the smoke test are unchanged. The tools are plain
+    functions in `tools.py`; the server registers them for one project and hides the argument, keeping names,
+    descriptions and schemas. Issues go to a store (`JsonIssues` by default, `MemoryIssues`, or an app's own).
+    `record_issue` refuses an empty consultant or title and text over 200 (title), 80 (consultant) or 4,000
+    characters (detail, evidence). The report takes a title and an issue filter, and credits the sample only
+    when it uses this repository's IDS.

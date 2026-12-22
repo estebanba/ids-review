@@ -21,16 +21,16 @@ answer with counts (evidence, not a dump). `resolve` gives the GlobalIds to whoe
 from __future__ import annotations
 
 from .checks import facet_label, ids_run
-from .models import REFERENCE, disciplines, open_model
+from .models import Project, _p
 
 WHICH = ("failed", "passed", "applicable")
 
 
-def _spec(discipline: str, name: str):
-    for spec in ids_run(discipline).specifications:
+def _spec(discipline: str, name: str, project: Project | None = None):
+    for spec in ids_run(discipline, project).specifications:
         if spec.name.lower() == name.strip().lower():
             return spec
-    names = [s.name for s in ids_run(discipline).specifications if s.applicable_entities]
+    names = [s.name for s in ids_run(discipline, project).specifications if s.applicable_entities]
     raise ValueError(f"No specification {name!r} applies to {discipline}. Specifications: {names}")
 
 
@@ -38,13 +38,14 @@ def _ids(elements) -> list[str]:
     return sorted({e.GlobalId for e in elements if getattr(e, "GlobalId", None)})
 
 
-def resolve(selector: dict) -> dict:
+def resolve(selector: dict, project: Project | None = None) -> dict:
     """A selector checked against its model: a label in words, the GlobalIds it means, and any it couldn't find.
     Raises ValueError with what is wrong, so the reviewer can correct it."""
+    p = _p(project)
     d = selector.get("discipline")
-    if d not in disciplines():
-        raise ValueError(f"Unknown discipline {d!r}. Models: {disciplines()}")
-    m = open_model(d)
+    if d not in p.disciplines():
+        raise ValueError(f"Unknown discipline {d!r}. Models: {p.disciplines()}")
+    m = p.open_model(d)
     if selector.get("global_ids"):
         found, missing = [], []
         for g in selector["global_ids"]:
@@ -65,7 +66,7 @@ def resolve(selector: dict) -> dict:
         which = selector.get("which") or "applicable"
         if which not in WHICH:
             raise ValueError(f"which must be one of {WHICH}")
-        spec = _spec(d, selector["specification"])
+        spec = _spec(d, selector["specification"], p)
         if which == "failed":
             els, label = spec.failed_entities, f"Failing “{spec.name}” in the IDS"
         elif which == "passed":
@@ -103,10 +104,10 @@ def resolve(selector: dict) -> dict:
         from .federation import KINDS, compare_spaces
 
         kinds = list(KINDS) if selector["room_differences"] is True else list(selector["room_differences"])
-        rows = compare_spaces(d, REFERENCE, kinds, limit=10_000)["items"]
+        rows = compare_spaces(d, p.reference, kinds, limit=10_000, project=p)["items"]
         numbers = {r["number"] for r in rows if r.get("this_model") is not None}
         found = [s for s in m.by_type("IfcSpace") if (s.Name or "").strip() in numbers]
-        return {"discipline": d, "label": f"Rooms that differ from {REFERENCE} ({', '.join(kinds)})" if selector["room_differences"] is not True else f"Rooms that differ from {REFERENCE}", "global_ids": _ids(found), "missing": []}
+        return {"discipline": d, "label": f"Rooms that differ from {p.reference} ({', '.join(kinds)})" if selector["room_differences"] is not True else f"Rooms that differ from {p.reference}", "global_ids": _ids(found), "missing": []}
     if selector.get("entity"):
         try:
             els = m.by_type(selector["entity"])
@@ -118,11 +119,11 @@ def resolve(selector: dict) -> dict:
     return {"discipline": d, "label": "The whole model", "global_ids": [], "missing": [], "whole_model": True}
 
 
-def check(selectors: list[dict] | None) -> list[dict]:
+def check(selectors: list[dict] | None, project: Project | None = None) -> list[dict]:
     """Selectors as they are kept with an issue, each with its label and count. Raises ValueError if one is wrong."""
     out = []
     for s in selectors or []:
-        r = resolve(s)
+        r = resolve(s, project)
         kept = {k: s[k] for k in ("discipline", "global_ids", "specification", "which", "property", "storeys", "rooms", "room_differences", "entity") if s.get(k)}
         out.append(kept | {"label": r["label"], "count": len(r["global_ids"]), **({"missing": r["missing"]} if r["missing"] else {})})
     return out

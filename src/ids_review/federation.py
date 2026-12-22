@@ -13,7 +13,7 @@ from difflib import SequenceMatcher
 
 import ifcopenshell.util.placement
 
-from .models import REFERENCE, disciplines, length_unit, metres, open_model
+from .models import Project, _p, length_unit, metres
 
 TOLERANCE_M = 0.05  # storeys closer than this are the same level
 
@@ -21,11 +21,12 @@ TOLERANCE_M = 0.05  # storeys closer than this are the same level
 # ---------- storeys ----------
 
 
-def compare_storeys() -> dict:
+def compare_storeys(project: Project | None = None) -> dict:
     """Every level found in any model, with each model's storey name at that level (or none)."""
+    p = _p(project)
     per_model = {}
-    for d in disciplines():
-        m = open_model(d)
+    for d in p.disciplines():
+        m = p.open_model(d)
         k = metres(m)
         per_model[d] = sorted(((s.Name or "", round((s.Elevation or 0) * k, 3) + 0.0) for s in m.by_type("IfcBuildingStorey")), key=lambda x: x[1])
     levels: list[float] = []
@@ -65,11 +66,12 @@ def _km(a: tuple[float, float], b: tuple[float, float]) -> float:
     return 6371 * 2 * math.asin(math.sqrt(h))
 
 
-def compare_georeference() -> dict:
+def compare_georeference(project: Project | None = None) -> dict:
     """Length unit, site location, site origin and true north per model, and how far each is from the reference."""
+    p = _p(project)
     rows = {}
-    for d in disciplines():
-        m = open_model(d)
+    for d in p.disciplines():
+        m = p.open_model(d)
         k = metres(m)
         site = (m.by_type("IfcSite") or [None])[0]
         origin = ifcopenshell.util.placement.get_local_placement(site.ObjectPlacement)[:3, 3] * k if site and site.ObjectPlacement else None
@@ -84,7 +86,7 @@ def compare_georeference() -> dict:
             "true_north_deg": round(math.degrees(math.atan2(-north[0], north[1])), 2) + 0.0,
             "true_north_set": bool(ctx and ctx.TrueNorth),
         }
-    ref = rows.get(REFERENCE) or next(iter(rows.values()))
+    ref = rows.get(p.reference) or next(iter(rows.values()))
     for d, r in rows.items():
         flags = []
         if r["length_unit"] != ref["length_unit"]:
@@ -99,7 +101,7 @@ def compare_georeference() -> dict:
         if r["true_north_deg"] != ref["true_north_deg"]:
             flags.append(f"true north {r['true_north_deg']}°, reference {ref['true_north_deg']}°")
         r["flags"] = flags
-    return {"reference": REFERENCE, "models": rows, "consistent": all(not r["flags"] for r in rows.values())}
+    return {"reference": p.reference, "models": rows, "consistent": all(not r["flags"] for r in rows.values())}
 
 
 # ---------- spaces ----------
@@ -118,16 +120,19 @@ def _key(s: str | None) -> str:
     return re.sub(r"[^A-Z0-9]", "", (s or "").upper())
 
 
-def _spaces(discipline: str) -> dict[str, str]:
+def _spaces(discipline: str, project: Project | None = None) -> dict[str, str]:
     out: dict[str, str] = {}
-    for s in open_model(discipline).by_type("IfcSpace"):
+    for s in _p(project).open_model(discipline).by_type("IfcSpace"):
         out.setdefault((s.Name or "").strip(), (s.LongName or "").strip())
     return out
 
 
-def compare_spaces(discipline: str, against: str = REFERENCE, kinds: list[str] | None = None, limit: int = 25, offset: int = 0) -> dict:
-    """Spaces of one model matched to the reference by number, each difference classified."""
-    ref, other = _spaces(against), _spaces(discipline)
+def compare_spaces(
+    discipline: str, against: str | None = None, kinds: list[str] | None = None, limit: int = 25, offset: int = 0, project: Project | None = None
+) -> dict:
+    """Spaces of one model matched to the reference (or `against`) by number, each difference classified."""
+    against = against or _p(project).reference
+    ref, other = _spaces(against, project), _spaces(discipline, project)
     if not other:
         return {"discipline": discipline, "reference": against, "spaces": 0, "skipped": "this model has no spaces", "counts": {}, "total": 0, "items": []}
     diffs = []

@@ -6,23 +6,25 @@ import json
 from datetime import datetime, timezone
 
 from . import checks, federation
-from .models import IDS_FILE, OUT, REFERENCE, disciplines, summary
+from .models import Project, _p, summary
 
 
-def run() -> dict:
-    ds = disciplines()
-    ids_by_model = {d: checks.ids_summary(d) for d in ds}
-    hollow = {d: checks.hollow_passes(d) for d in ds}
-    spaces = {d: federation.compare_spaces(d, limit=60) for d in ds if d != REFERENCE}
-    storeys = federation.compare_storeys()
-    geo = federation.compare_georeference()
+def run(project: Project | None = None) -> dict:
+    p = _p(project)
+    ds = p.disciplines()
+    ids_by_model = {d: checks.ids_summary(d, project=p) for d in ds}
+    hollow = {d: checks.hollow_passes(d, p) for d in ds}
+    spaces = {d: federation.compare_spaces(d, limit=60, project=p) for d in ds if d != p.reference}
+    storeys = federation.compare_storeys(p)
+    geo = federation.compare_georeference(p)
     ids_failed = sum(s["failed"] for rows in ids_by_model.values() for s in rows)
     ids_checked = sum(s["applicable"] for rows in ids_by_model.values() for s in rows)
     return {
         "generated": datetime.now(timezone.utc).isoformat(timespec="seconds"),
-        "ids_file": IDS_FILE.name,
-        "reference": REFERENCE,
-        "models": [summary(d) for d in ds],
+        "project": p.name,
+        "ids_file": p.ids_file.name,
+        "reference": p.reference,
+        "models": [summary(d, project=p) for d in ds],
         "ids": ids_by_model,
         "hollow": hollow,
         "storeys": storeys,
@@ -40,8 +42,9 @@ def run() -> dict:
     }
 
 
-def write(review: dict) -> str:
-    OUT.mkdir(exist_ok=True)
-    p = OUT / "review.json"
+def write(review: dict, project: Project | None = None) -> str:
+    out = _p(project).out
+    out.mkdir(parents=True, exist_ok=True)
+    p = out / "review.json"
     p.write_text(json.dumps(review, indent=2, ensure_ascii=False, default=str))
     return str(p)
