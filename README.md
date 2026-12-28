@@ -149,6 +149,11 @@ r = review.run(p)
 report.write(r, p, title="Release 2", issues=lambda i: i["severity"] != "minor")
 ```
 
+**Viewer links.** Set `IDS_REVIEW_VIEWER` to a viewer's address for the project, and the report links each
+issue's elements to it: `IDS_REVIEW_VIEWER=http://127.0.0.1:5430/#/clinic uv run ids-review`. The viewer gets
+`?model=<file>&select=<GlobalId>,...`; design-build-lab's workbench takes that (it opens this repo's `models/` from
+an allow-list on its side).
+
 ## Repository
 
 | Path | What it is |
@@ -169,7 +174,7 @@ report.write(r, p, title="Release 2", issues=lambda i: i["severity"] != "minor")
 | `docs/DECISIONS.md`, `docs/HANDOFF.md` | Why it is built this way; where it stands and how to continue |
 | `docs/LIVE_RUN_2026-12-19.md` | The first unattended review in Claude Code, compared with the scripted one |
 
-## Checks (18 to 22 Dec 2026)
+## Checks (18 to 23 Dec 2026)
 
 - `uv run ids-review`: 5 models, 12,206 IDS checks (563 failed), 6 hollow passes, 4 inconsistent levels,
   6 georeference flags, 66 room differences, in 1.8 s.
@@ -194,6 +199,11 @@ report.write(r, p, title="Release 2", issues=lambda i: i["severity"] != "minor")
   the server bound to one project.
 - Report viewed in Chrome at 1280 px light and dark, and at 390 px: no sideways scrolling; wide tables scroll in
   their own box.
+
+- Viewer links, 23 Dec 2026: with `IDS_REVIEW_VIEWER=http://127.0.0.1:5430/#/clinic` the report links each element
+  selector of up to 300 elements to design-build-lab's workbench (`?model=<file>&select=<GlobalId>,...`). Opened
+  in the workbench, a link with the three `IfcStair` selected the stairs' 27 parts in the Architectural model;
+  a link to one HVAC terminal opened the HVAC model with it selected. `uv run pytest`: 6 passed.
 
 ## Known limits
 
@@ -220,7 +230,8 @@ report.write(r, p, title="Release 2", issues=lambda i: i["severity"] != "minor")
 4. Second round: tighten the IDS as issue 13 proposes, re-run, and show which findings IDS now catches by itself.
 5. BCF export of the issues, with the GlobalIds as viewpoints' components.
 6. A 3D view that highlights an issue's elements: IfcClerk has one, fed by the element selectors (20 Dec). The
-   static report could link to a viewer too (the design-build-lab workbench takes `?select=<GlobalId>,...`).
+   static report links to a viewer since 23 Dec (`IDS_REVIEW_VIEWER`, see Use); a selector of more than 300
+   elements gets no link (the address would be too long).
 7. Compare the models with the dataset's COBie handover spreadsheet (in the same source folder).
 8. Another model as a second project, once its GlobalIds are stable between builds.
 9. A project page on the portfolio.

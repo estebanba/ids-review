@@ -79,3 +79,16 @@ def test_server_serves_one_project_and_hides_the_argument(two):
     assert all("project" not in t.input_schema["properties"] for t in listed)
     result = asyncio.run(s.call_tool("list_models", {}))
     assert "Structural" in str(result) and "HVAC" not in str(result)
+
+
+def test_viewer_links_name_the_model_and_its_elements(two):
+    """With a viewer configured, an issue's selectors link to their elements; without one, the page has no links."""
+    a, _ = two
+    sel = {"discipline": "Architectural", "entity": "IfcStair"}
+    issue = {"id": 1, "consultant": "Architect", "title": "Stairs", "detail": "d", "evidence": "e", "severity": "minor",
+             "models": ["Architectural"], "elements": [sel | {"label": "Every IfcStair", "count": 1}]}
+    html = report.issues_section([issue], a, "http://127.0.0.1:5430/#/clinic")
+    assert "http://127.0.0.1:5430/#/clinic?model=Clinic_Architectural.ifc&amp;select=" in html
+    assert "show" in html and "in the viewer" in html
+    assert "in the viewer" not in report.issues_section([issue], a, None)
+    assert report.viewer_url("v", "m.ifc", ["2O2Fr$t4X7Zf8NOew3FLOH"]) == "v?model=m.ifc&select=2O2Fr$t4X7Zf8NOew3FLOH"

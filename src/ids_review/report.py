@@ -2,13 +2,19 @@
 
 Static HTML, no scripts: it opens from disk, prints, and can be sent as a file. The look follows the author's
 portfolio (warm paper, ink, one red accent, Archivo, a 912 px frame, light and dark).
+
+With a viewer configured (`viewer=` or IDS_REVIEW_VIEWER, the address of a project in a viewer that takes
+`?model=<file>&select=<GlobalId>,...`, such as design-build-lab's workbench: http://127.0.0.1:5430/#/clinic),
+each issue's element selectors link to their elements in 3D, when they are few enough for an address.
 """
 
 from __future__ import annotations
 
+import os
 from collections import defaultdict
 from collections.abc import Callable, Iterable
 from html import escape
+from urllib.parse import quote
 
 from .federation import KINDS
 from .models import IDS_FILE, Project, _p
@@ -104,7 +110,30 @@ def models_table(review: dict) -> str:
     ) + "</div>"
 
 
-def issues_section(items: list[dict]) -> str:
+LINK_MAX = 300  # GlobalIds in one viewer link (22 characters each: an address stays under about 7 kB)
+
+
+def viewer_url(base: str, model_file: str, global_ids: list[str]) -> str:
+    """The viewer's address for these elements of one model file."""
+    return f"{base}?model={quote(model_file)}&select={','.join(quote(g, safe='$') for g in global_ids)}"
+
+
+def _links(selectors: list[dict], p: Project, base: str) -> str:
+    from .elements import resolve
+    out = []
+    for x in selectors:
+        try:
+            r = resolve(x, p)
+        except (ValueError, KeyError):
+            continue
+        ids = r["global_ids"]
+        if 0 < len(ids) <= LINK_MAX:
+            url = viewer_url(base, p.model_path(x["discipline"]).name, ids)
+            out.append(f"<a href='{e(url)}'>{e(x['discipline'])}: show {num(len(ids))} in the viewer</a>")
+    return f"<p class='tags'>{' · '.join(out)}</p>" if out else ""
+
+
+def issues_section(items: list[dict], p: Project | None = None, viewer: str | None = None) -> str:
     if not items:
         return (
             "<div class='empty'>No issues written yet. Connect the MCP server to Claude and ask: "
@@ -125,6 +154,8 @@ def issues_section(items: list[dict]) -> str:
             if i.get("elements"):
                 picked = "; ".join(f"{x['discipline']}: {x['label']}" + (f" ({num(x['count'])})" if x.get("count") else "") for x in i["elements"])
                 models = f"<p class='tags'>Elements: {e(picked)}</p>"
+                if viewer and p is not None:
+                    models += _links(i["elements"], p, viewer)
             out.append(
                 f"<div class='issue'><span class='sev {e(i['severity'])}' title='{e(i['severity'])}'></span><div>"
                 f"<p class='t'>{e(i['title'])}</p><p>{e(i['detail'])}</p><p class='ev'>Evidence: {e(i['evidence'])}</p>{models}</div></div>"
@@ -262,11 +293,13 @@ def render(
     project: Project | None = None,
     title: str | None = None,
     issues: Iterable[dict] | Callable[[dict], bool] | None = None,
+    viewer: str | None = None,
 ) -> str:
     """The page. `title` defaults to the project's name; `issues` is a list of issues, a filter on the project's
     issues (for example only the accepted ones), or None for all of them."""
     p = _p(project)
     name = title or p.name
+    viewer = viewer or os.environ.get("IDS_REVIEW_VIEWER") or None
     if issues is None or callable(issues):
         items = [i for i in p.issues.load() if issues is None or issues(i)]
     else:
@@ -290,7 +323,7 @@ def render(
 
 <h2>Issues, by who has to act</h2>
 <p class="sub">What each consultant has to fix or decide before the models can be combined.</p>
-{issues_section(items)}
+{issues_section(items, p, viewer)}
 
 <h2>The models</h2>
 <p class="sub">{e(str(WORDS.get(t['models'], t['models'])).capitalize())} discipline models of one building{', as exported from Revit' if sample else ''}. {e(review['reference'])} is the reference the others are compared with.</p>
@@ -323,9 +356,10 @@ def write(
     project: Project | None = None,
     title: str | None = None,
     issues: Iterable[dict] | Callable[[dict], bool] | None = None,
+    viewer: str | None = None,
 ) -> str:
     p = _p(project)
     p.out.mkdir(parents=True, exist_ok=True)
     f = p.out / "report.html"
-    f.write_text(render(review, p, title, issues))
+    f.write_text(render(review, p, title, issues, viewer))
     return str(f)
