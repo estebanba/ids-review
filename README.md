@@ -170,9 +170,11 @@ an allow-list on its side).
 | `scripts/build_ids.py` | Generates `ids/clinic.ids` with IfcTester (IDS 1.0, IFC2X3) |
 | `scripts/fetch_models.py` | Downloads the sample models |
 | `scripts/smoke_mcp.py` | Protocol-level smoke test |
+| `scripts/clean_run.py` | Makes a recorded Claude Code run fit to publish: tool calls, results, text and totals only |
 | `tests/` | Two projects in one process (`uv run pytest`) |
 | `docs/DECISIONS.md`, `docs/HANDOFF.md` | Why it is built this way; where it stands and how to continue |
 | `docs/LIVE_RUN_2026-12-19.md` | The first unattended review in Claude Code, compared with the scripted one |
+| `docs/live-run-2026-12-19.jsonl` | That review's recording, cleaned; IfcClerk's sample replays it |
 
 ## Checks (18 to 23 Dec 2026)
 
@@ -233,7 +235,7 @@ an allow-list on its side).
    static report links to a viewer since 23 Dec (`IDS_REVIEW_VIEWER`, see Use); a selector of more than 300
    elements gets no link (the address would be too long).
 7. Compare the models with the dataset's COBie handover spreadsheet (in the same source folder).
-8. Another model as a second project, once its GlobalIds are stable between builds.
+8. A second project, to show the review on other models.
 9. A project page on the portfolio.
 10. An app around this library: a review desk where Claude drafts and the coordinator decides. Started 19 Dec
     2026 in its own repository, [ifc-clerk](https://github.com/estebanba/ifc-clerk) (IfcClerk); it runs this server
@@ -246,3 +248,7 @@ an allow-list on its side).
 Medical-Dental Clinic: BSI (2020) "Medical-Dental Test Files," buildingSMART International,
 https://github.com/buildingsmart-community/Community-Sample-Test-Files. Licence: CC BY 4.0. The files are used
 unchanged and are not part of this repository. The IDS (`ids/clinic.ids`) was written for this sample.
+
+## Licence
+
+The code is MIT ([LICENSE](LICENSE)). The sample models keep their own licence (above).

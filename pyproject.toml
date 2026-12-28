@@ -3,6 +3,8 @@ name = "ids-review"
 version = "0.1.0"
 description = "Claude reviews IFC models against their IDS, then judges what IDS cannot check. MCP server, IfcOpenShell, IfcTester."
 readme = "README.md"
+license = "MIT"
+license-files = ["LICENSE"]
 authors = [
     { name = "estebanba", email = "34803146+estebanba@users.noreply.github.com" }
 ]
