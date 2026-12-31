@@ -10,7 +10,7 @@ from __future__ import annotations
 from collections.abc import Callable
 
 from . import checks, federation, issues, report, review
-from .models import Project, disciplines, summary
+from .models import Project, _p, disciplines, summary
 
 TOOLS: dict[str, Callable] = {}
 
@@ -23,12 +23,15 @@ def tool(f: Callable) -> Callable:
 @tool
 def list_models(*, project: Project | None = None) -> list[dict]:
     """The models under review: discipline, file, authoring tool, schema, unit, counts of storeys, spaces, elements."""
+    _p(project).ready()
     return [summary(d, project=project) for d in disciplines(project)]
 
 
 @tool
 def run_ids(discipline: str, *, project: Project | None = None) -> dict:
     """Validate one model against the IDS. Per specification: elements checked, passed, failed, a few failing examples."""
+    if _p(project).ids_file is None:
+        return {"discipline": discipline, "skipped": checks.NO_IDS}
     rows = checks.ids_summary(discipline, project=project)
     return {
         "discipline": discipline,
@@ -50,6 +53,8 @@ def ids_failures(
 def hollow_passes(discipline: str | None = None, *, project: Project | None = None) -> dict:
     """Requirements that passed IDS whose values look hollow: the property's own name as value, placeholders,
     one value for every element, classification references without a code. One model, or all if none is given."""
+    if _p(project).ids_file is None:
+        return {"skipped": checks.NO_IDS}
     ds = [discipline] if discipline else disciplines(project)
     return {d: checks.hollow_passes(d, project=project) for d in ds}
 
@@ -130,6 +135,7 @@ def clear_issues(*, project: Project | None = None) -> int:
 @tool
 def build_report(*, project: Project | None = None) -> dict:
     """Run all checks and write out/report.html with the recorded issues. Returns the path and the totals."""
+    _p(project).ready()
     r = review.run(project)
     review.write(r, project)
     return {"report": report.write(r, project), "totals": r["totals"], "issues": len(issues.load(project))}

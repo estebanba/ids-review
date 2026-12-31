@@ -1,0 +1,122 @@
+"""Someone else's folder: any file names, any IFC version, with or without an IDS. Small models made here, so these
+tests need no download."""
+
+from __future__ import annotations
+
+import asyncio
+import sys
+
+import ifcopenshell
+import ifcopenshell.guid
+import pytest
+from mcp.server.mcpserver.exceptions import ToolError
+
+from ids_review import checks, cli, criteria, report, review, tools
+from ids_review.models import Project, ProjectError, discipline_names
+from ids_review.server import server
+
+
+def model(path, storey="Level 1", schema="IFC4", code=None):
+    f = ifcopenshell.file(schema=schema)
+    new = lambda cls, **kw: f.create_entity(cls, GlobalId=ifcopenshell.guid.new(), **kw)  # noqa: E731
+    metre = f.create_entity("IfcSIUnit", UnitType="LENGTHUNIT", Name="METRE")
+    new("IfcProject", Name="P", UnitsInContext=f.create_entity("IfcUnitAssignment", Units=[metre]))
+    new("IfcSite", Name="S")
+    new("IfcBuildingStorey", Name=storey, Elevation=0.0)
+    if code is not None:
+        door = new("IfcDoor", Name="D")
+        field = "Identification" if schema != "IFC2X3" else "ItemReference"
+        ref = f.create_entity("IfcClassificationReference", **{field: code}, Name="Doors")
+        new("IfcRelAssociatesClassification", RelatedObjects=[door], RelatingClassification=ref)
+    f.write(str(path))
+    return path
+
+
+@pytest.fixture
+def folder(tmp_path):
+    model(tmp_path / "Tower-Architecture.ifc")
+    model(tmp_path / "Tower-Hvac.IFC", storey="Ground floor")
+    return tmp_path
+
+
+def names(tmp_path, *files):
+    return list(discipline_names([tmp_path / f for f in files]))
+
+
+def test_names(tmp_path):
+    assert names(tmp_path, "Clinic_HVAC.ifc", "Clinic_MEP_Pipes.ifc") == ["HVAC", "MEP_Pipes"]
+    assert names(tmp_path, "Building-Hvac.ifc", "Building-Structural.ifc") == ["Hvac", "Structural"]
+    assert names(tmp_path, "arch.ifc", "mep.ifc") == ["arch", "mep"]
+    assert names(tmp_path, "tower.ifc") == ["tower"]
+    assert names(tmp_path, "A_Walls.ifc", "B_Walls.ifc") == ["A_Walls", "B_Walls"]  # would clash: kept whole
+
+
+def test_a_flat_folder_without_an_ids(folder):
+    p = Project.from_folder(folder).ready()
+    assert set(p.models) == {"Architecture", "Hvac"} and p.reference == "Architecture" and p.ids_file is None
+    r = review.run(p)
+    assert r["totals"]["ids_checked"] == 0 and r["totals"]["storey_levels_inconsistent"] == 1
+    page = report.render(r, p)
+    assert "Nothing hollow found" not in page and "five" not in page
+    assert "No IDS was given" in page and "0.0%" not in page and "Can these two models be federated?" in page
+    assert "skipped" in tools.run_ids("Hvac", project=p) and "skipped" in tools.hollow_passes(project=p)
+    with pytest.raises(ProjectError, match="no IDS"):
+        tools.ids_failures("Hvac", "Doors", project=p)
+    text = criteria.instructions(p)
+    assert "Architecture is the reference model." in text and "has no IDS" in text
+
+
+def test_the_report_loads_nothing_from_the_web(folder):
+    p = Project.from_folder(folder)
+    page = report.render(review.run(p), p)
+    assert "http" not in page.split("</style>")[0] and "<link" not in page and "src:url(data:font/woff2" in page
+
+
+def test_one_model(tmp_path):
+    model(tmp_path / "house.ifc")
+    p = Project.from_folder(tmp_path)
+    assert "Can this model be federated?" in report.render(review.run(p), p)
+
+
+@pytest.mark.parametrize("schema", ["IFC2X3", "IFC4", "IFC4X3"])
+def test_classification_codes_in_every_version(tmp_path, schema):
+    p = Project.from_files({"A": model(tmp_path / "a.ifc", schema=schema, code="Ss_25")}, None)
+    assert checks.profile_classification(p.open_model("A").by_type("IfcDoor"))["codes"] == [{"value": "Ss_25", "count": 1}]
+
+
+def test_messages_instead_of_errors(folder, tmp_path_factory, monkeypatch):
+    empty = tmp_path_factory.mktemp("empty")
+
+    def run(*args):
+        monkeypatch.setattr(sys, "argv", ["ids-review", *map(str, args)])
+        with pytest.raises(SystemExit) as x:
+            cli.main()
+        return str(x.value)
+
+    assert "No IFC models found" in run(empty)
+    assert "No IDS file at" in run(folder, "--ids", empty / "none.ids")
+    assert "The models are: Architecture, Hvac" in run(folder, "--reference", "HVAC")
+    (empty / "x.ifc").write_text("not a model")
+    assert "x.ifc can't be read" in run(empty)
+    (empty / "bad.ids").write_text("not an ids")
+    assert "bad.ids can't be read" in run(folder, "--ids", empty / "bad.ids")
+
+
+def test_the_command_line_writes_the_report(folder, monkeypatch, capsys):
+    monkeypatch.setattr(sys, "argv", ["ids-review", str(folder)])
+    cli.main()
+    assert (folder / "out" / "report.html").is_file() and "2 models" in capsys.readouterr().out
+
+
+def test_the_server_says_why_it_refuses(folder, tmp_path_factory):
+    for p, call, why in (
+        (Project.from_folder(tmp_path_factory.mktemp("none")), ("list_models", {}), "No IFC models found"),
+        (Project.from_folder(folder), ("ids_failures", {"discipline": "Hvac", "specification": "x"}), "no IDS"),
+        (Project.from_folder(folder), ("run_ids", {"discipline": "Hvac"}), None),
+    ):
+        s = server(lambda p=p: p)
+        if why is None:
+            assert "skipped" in str(asyncio.run(s.call_tool(*call)))
+        else:
+            with pytest.raises(ToolError, match=why):
+                asyncio.run(s.call_tool(*call))

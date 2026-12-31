@@ -15,7 +15,9 @@ import ifcopenshell.util.classification
 import ifcopenshell.util.element
 from ifctester import ids
 
-from .models import Project, _p
+from .models import Project, ProjectError, _p
+
+NO_IDS = "no IDS was given: only the checks across models apply"
 
 PLACEHOLDERS = {"", "-", "--", "n/a", "na", "none", "tbd", "tba", "xx", "xxx", "?", "default", "value", "0"}
 
@@ -26,8 +28,13 @@ PLACEHOLDERS = {"", "-", "--", "n/a", "na", "none", "tbd", "tba", "xx", "xxx", "
 def ids_run(discipline: str, project: Project | None = None) -> ids.Ids:
     """The IDS validated against one model (kept with the project: the model stays open for the results to point into)."""
     p = _p(project)
+    if p.ids_file is None:
+        raise ProjectError(f"There are no requirements to check: {NO_IDS}.")
     if discipline not in p._ids:
-        doc = ids.open(str(p.ids_file))
+        try:
+            doc = ids.open(str(p.ids_file))
+        except Exception as x:  # xmlschema's own errors, or a file that is not XML at all
+            raise ProjectError(f"{p.ids_file.name} can't be read as an IDS file: {str(x).strip().splitlines()[0] if str(x).strip() else type(x).__name__}") from x
         doc.validate(p.open_model(discipline))
         p._ids[discipline] = doc
     return p._ids[discipline]
@@ -62,6 +69,9 @@ def element_ref(e: ifcopenshell.entity_instance) -> dict:
 def ids_summary(discipline: str, samples: int = 3, project: Project | None = None) -> list[dict]:
     """Every specification that applies to this model: counts, and a few failing elements per requirement."""
     out = []
+    if _p(project).ids_file is None:
+        return out
+    schema = _p(project).open_model(discipline).schema_identifier
     for spec in ids_run(discipline, project).specifications:
         applicable = len(spec.applicable_entities)
         if not applicable:
@@ -83,9 +93,15 @@ def ids_summary(discipline: str, samples: int = 3, project: Project | None = Non
                     }
                     for r in spec.requirements
                 ],
+                **({} if spec.is_ifc_version else {"note": f"written for {_versions(spec)}, this model is {schema}: read the result with care"}),
             }
         )
     return out
+
+
+def _versions(spec) -> str:
+    v = spec.ifcVersion
+    return v if isinstance(v, str) else ", ".join(v or []) or "no IFC version"
 
 
 def ids_failures(discipline: str, specification: str, limit: int = 20, offset: int = 0, project: Project | None = None) -> dict:
@@ -139,6 +155,11 @@ def profile_values(elements, pset: str, prop: str, limit: int = 10) -> dict:
     }
 
 
+def _code(ref) -> str:
+    """A classification reference's code: Identification since IFC4, ItemReference in IFC2X3."""
+    return (getattr(ref, "Identification", None) or getattr(ref, "ItemReference", None) or "").strip()
+
+
 def profile_classification(elements, system: str | None = None, limit: int = 10) -> dict:
     """Classification references of some elements: real codes, empty codes, none."""
     codes = Counter()
@@ -151,10 +172,10 @@ def profile_classification(elements, system: str | None = None, limit: int = 10)
         ]
         if not refs:
             none += 1
-        elif not any((r.ItemReference or "").strip() for r in refs):
+        elif not (code := next((c for r in refs if (c := _code(r))), "")):
             empty += 1
         else:
-            codes[next((r.ItemReference or "").strip() for r in refs if (r.ItemReference or "").strip())] += 1
+            codes[code] += 1
     coded = sum(codes.values())
     total = coded + empty + none
     flags = []
@@ -179,6 +200,8 @@ def value_profile(discipline: str, entity: str, pset: str, prop: str, limit: int
 def hollow_passes(discipline: str, project: Project | None = None) -> list[dict]:
     """Requirements that passed IDS whose values look empty, placeholder or suspiciously uniform."""
     found = []
+    if _p(project).ids_file is None:
+        return found
     for spec in ids_run(discipline, project).specifications:
         for r in spec.requirements:
             passed = list(r.passed_entities)

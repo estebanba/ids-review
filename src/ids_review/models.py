@@ -1,8 +1,10 @@
 """The models under review: a `Project` (which files, which IDS, which model is the reference, where outputs go),
 each model opened once and kept open.
 
-A project from a folder reads `models/<Project>_<Discipline>.ifc` and `ids/*.ids` under it, and writes to `out/`.
-That folder is `IDS_REVIEW_HOME` (this repository by default): the CLI and the MCP server use it, as before. An app
+A project from a folder reads the IFC files in `models/` (or in the folder itself) and the IDS in `ids/` (or beside
+them), and writes to `out/`. The IDS is optional: without one, only the checks across models run. The CLI and the MCP
+server take the folder as an argument; without one they use `IDS_REVIEW_HOME`, this repository, or, when the package
+is installed, the current folder. An app
 that reviews several sets of models in one process makes a `Project` for each (`Project.from_files`) and passes it
 to the checks; every function that reads a model takes `project=` and falls back to the default one.
 
@@ -26,7 +28,8 @@ import ifcopenshell.util.unit
 if TYPE_CHECKING:
     from .issues import IssueStore
 
-ROOT = Path(os.environ.get("IDS_REVIEW_HOME", Path(__file__).resolve().parents[2]))
+_REPO = Path(__file__).resolve().parents[2]
+ROOT = Path(os.environ.get("IDS_REVIEW_HOME") or (_REPO if (_REPO / "pyproject.toml").is_file() else Path.cwd()))
 MODELS = ROOT / "models"
 IDS_FILE = ROOT / "ids" / "clinic.ids"
 OUT = ROOT / "out"
@@ -37,6 +40,30 @@ REFERENCE = "Architectural"  # the model the others are compared with, when ther
 
 def _ordered(ds) -> list[str]:
     return sorted(ds, key=lambda d: (ORDER.index(d) if d in ORDER else len(ORDER), d))
+
+
+class ProjectError(ValueError):
+    """The folder or a file in it can't be reviewed. The message says what to do about it."""
+
+
+def _files(folder: Path, suffix: str) -> list[Path]:
+    if not folder.is_dir():
+        return []
+    return sorted(p for p in folder.iterdir() if p.suffix.lower() == suffix and p.is_file() and not p.name.startswith("."))
+
+
+def discipline_names(files: list[Path]) -> dict[str, Path]:
+    """What each model is called: `<Project>_<Discipline>` gives the discipline; other names lose the part they all
+    share (`Building-Hvac`, `Building-Structural`). Names that would clash or end up empty stay whole."""
+    stems = [f.stem for f in files]
+    if all("_" in s for s in stems):
+        names = [s.split("_", 1)[1] for s in stems]
+    else:
+        shared = re.match(r".*[-_. ]|", os.path.commonprefix(stems) if len(stems) > 1 else "").group()
+        names = [s[len(shared):] for s in stems]
+    if not all(names) or len({n.lower() for n in names}) < len(names):
+        names = [f.name for f in files] if len(set(stems)) < len(stems) else stems
+    return dict(zip(names, files))
 
 
 def ids_title(ids_file: Path) -> str | None:
@@ -53,35 +80,52 @@ class Project:
     """One set of discipline models reviewed against one IDS."""
 
     models: dict[str, Path]  # discipline -> IFC file
-    ids_file: Path
+    ids_file: Path | None  # None: no requirements to check, only the comparison of the models
     out: Path  # where the review, the report and (by default) the issues are written
     reference: str = REFERENCE
     name: str = ""
     store: IssueStore | None = None  # where issues are kept; by default out/issues.json
+    folder: Path | None = None  # the folder it was read from, if any
     _open: dict = field(default_factory=dict, repr=False)
     _ids: dict = field(default_factory=dict, repr=False)
 
     def __post_init__(self) -> None:
         self.models = {d: Path(p) for d, p in self.models.items()}
-        self.ids_file, self.out = Path(self.ids_file), Path(self.out)
+        self.ids_file, self.out = Path(self.ids_file) if self.ids_file else None, Path(self.out)
         if self.models and self.reference not in self.models:
-            self.reference = self.disciplines()[0]
-        self.name = self.name or ids_title(self.ids_file) or "IFC models"
+            ds = self.disciplines()  # "Architecture", "ARCH": the architect's model under another name
+            self.reference = next((d for d in ds if d.lower().startswith("arch")), ds[0])
+        self.name = self.name or (ids_title(self.ids_file) if self.ids_file else None) or "IFC models"
 
     @classmethod
-    def from_folder(cls, root: Path | str, **kw) -> Project:
-        """`models/<Project>_<Discipline>.ifc`, the IDS in `ids/` (clinic.ids if there are several), output in `out/`."""
+    def from_folder(cls, root: Path | str, ids_file: Path | str | None = None, out: Path | str | None = None, **kw) -> Project:
+        """The IFC files in `models/`, or in the folder itself; the IDS given, or the first in `ids/` or in the folder
+        (clinic.ids if it is there), or none; output in `out/`."""
         root = Path(root)
-        models = {p.stem.split("_", 1)[1]: p for p in sorted((root / "models").glob("*.ifc")) if "_" in p.stem}
-        idss = sorted((root / "ids").glob("*.ids"))
-        ids_file = next((p for p in idss if p.name == "clinic.ids"), idss[0] if idss else root / "ids" / "clinic.ids")
-        return cls(models, ids_file, root / "out", **kw)
+        files = _files(root / "models", ".ifc") or _files(root, ".ifc")
+        if ids_file is None:
+            idss = _files(root / "ids", ".ids") or _files(root, ".ids")
+            ids_file = next((p for p in idss if p.name == "clinic.ids"), idss[0] if idss else None)
+        p = cls(discipline_names(files), ids_file, out or root / "out", **kw)
+        if p.name == "IFC models":
+            p.name = root.resolve().name or p.name
+        p.folder = root
+        return p
+
+    def ready(self) -> Project:
+        """This project, or a ProjectError that says why there is nothing to review."""
+        if not self.models:
+            where = f" in {self.folder} (or in {self.folder / 'models'})" if self.folder else ""
+            raise ProjectError(f"No IFC models found{where}. Put the .ifc files of one building in a folder, one per discipline, and give that folder.")
+        if self.ids_file and not self.ids_file.is_file():
+            raise ProjectError(f"No IDS file at {self.ids_file}.")
+        return self
 
     @classmethod
-    def from_files(cls, models: dict[str, Path | str], ids_file: Path | str, out: Path | str | None = None, **kw) -> Project:
+    def from_files(cls, models: dict[str, Path | str], ids_file: Path | str | None, out: Path | str | None = None, **kw) -> Project:
         """Models given one by one (discipline -> file), as an app keeps its uploads or versions."""
         out = Path(out) if out else Path(next(iter(models.values()))).parent / "out"
-        return cls({d: Path(p) for d, p in models.items()}, Path(ids_file), out, **kw)
+        return cls({d: Path(p) for d, p in models.items()}, ids_file, out, **kw)
 
     @property
     def issues(self) -> IssueStore:
@@ -101,7 +145,11 @@ class Project:
 
     def open_model(self, discipline: str) -> ifcopenshell.file:
         if discipline not in self._open:
-            self._open[discipline] = ifcopenshell.open(str(self.model_path(discipline)))
+            path = self.model_path(discipline)
+            try:
+                self._open[discipline] = ifcopenshell.open(str(path))
+            except (OSError, RuntimeError, ifcopenshell.Error) as x:
+                raise ProjectError(f"{path.name} can't be read as an IFC file: {x or type(x).__name__}") from x
         return self._open[discipline]
 
 

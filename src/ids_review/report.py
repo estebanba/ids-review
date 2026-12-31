@@ -1,6 +1,7 @@
 """The review as one page: the answer first, then the issues by who has to act, then the evidence.
 
-Static HTML, no scripts: it opens from disk, prints, and can be sent as a file. The look follows the author's
+Static HTML, no scripts and nothing loaded from the web (the font is inside the file): it opens from disk, prints, and
+can be sent as a file. The look follows the author's
 portfolio (warm paper, ink, one red accent, Archivo, a 912 px frame, light and dark).
 
 With a viewer configured (`viewer=` or IDS_REVIEW_VIEWER, the address of a project in a viewer that takes
@@ -10,10 +11,13 @@ each issue's element selectors link to their elements in 3D, when they are few e
 
 from __future__ import annotations
 
+import base64
 import os
 from collections import defaultdict
 from collections.abc import Callable, Iterable
+from functools import cache
 from html import escape
+from importlib.resources import files
 from urllib.parse import quote
 
 from .federation import KINDS
@@ -79,6 +83,26 @@ footer a{color:inherit}
 """
 
 
+@cache
+def font() -> str:
+    """Archivo (SIL Open Font License, fonts/OFL.txt), Latin, as a rule that carries the file."""
+    data = base64.b64encode((files(__package__) / "fonts" / "archivo.woff2").read_bytes()).decode()
+    return (
+        "@font-face{font-family:Archivo;font-weight:100 900;font-stretch:62% 125%;font-display:swap;"
+        f"src:url(data:font/woff2;base64,{data}) format('woff2')}}"
+    )
+
+
+def lede(t: dict, ids_file: str | None) -> str:
+    """What the IDS says, in a sentence: a share of checks only when there were some."""
+    if not ids_file:
+        return "No IDS was given: only the comparison of the models has run."
+    if not t["ids_checked"]:
+        return "No specification of the IDS applies to anything in these models."
+    pct = 100 * (t["ids_checked"] - t["ids_failed"]) / t["ids_checked"]
+    return f"IDS passed {pct:.1f}% of {num(t['ids_checked'])} checks: most problems are in what IDS can't see." if t["models"] > 1 else f"IDS passed {pct:.1f}% of {num(t['ids_checked'])} checks."
+
+
 def verdict(review: dict, items: list[dict]) -> tuple[str, str]:
     federation_ok = review["storeys"]["consistent"] and review["georeference"]["consistent"]
     blockers = sum(1 for i in items if i["severity"] == "blocker")
@@ -99,7 +123,7 @@ def models_table(review: dict) -> str:
         checked = sum(s["applicable"] for s in specs)
         rows.append(
             f"<tr><td><b>{e(m['discipline'])}</b><br><span class='muted mono'>{e(m['file'])}</span></td>"
-            f"<td class='hide-s'>{e(m['authoring_tool'])}<br><span class='muted'>{e(m['exported'][:10])} · {e(m['schema'])}</span></td>"
+            f"<td class='hide-s'>{e(m['authoring_tool'])}<br><span class='muted'>{e((m['exported'] or '')[:10])} · {e(m['schema'])}</span></td>"
             f"<td{' class=bad' if m['length_unit'] != review['models'][0]['length_unit'] else ''}>{e(m['length_unit'])}</td>"
             f"<td class='n'>{m['storeys']}</td><td class='n'>{num(m['spaces'])}</td><td class='n'>{num(m['elements'])}</td>"
             f"<td class='n'>{'<span class=fail>' + num(failed) + '</span>' if failed else '0'}<span class='muted'> / {num(checked)}</span></td></tr>"
@@ -137,7 +161,7 @@ def issues_section(items: list[dict], p: Project | None = None, viewer: str | No
     if not items:
         return (
             "<div class='empty'>No issues written yet. Connect the MCP server to Claude and ask: "
-            "<i>“Can these five models be federated? Review them and record what each consultant has to fix.”</i></div>"
+            "<i>“Can these models be federated? Review them and record what each consultant has to fix.”</i></div>"
         )
     order = {"blocker": 0, "major": 1, "minor": 2}
     by = defaultdict(list)
@@ -187,6 +211,8 @@ def ids_matrix(review: dict) -> str:
             else:
                 cells.append(f"<td class='n'>{num(s['applicable'])}</td>")
         rows.append(f"<tr><td>{e(name)}</td>{''.join(cells)}</tr>")
+    if not rows:
+        return "<p class='muted'>" + ("No specification applies to these models." if review["ids_file"] else "No IDS was given.") + "</p>"
     legend = (
         "<div class='legend'><span>123 &nbsp;all passed</span><span><span class='ring'>123</span> &nbsp;passed, but the values are hollow</span>"
         "<span><span class='fail'>12 failed</span></span><span>· &nbsp;not in this model</span></div>"
@@ -205,7 +231,7 @@ def hollow_section(review: dict) -> str:
                 f"<td>{flags}<span class='muted mono'>{values}</span></td></tr>"
             )
     if not out:
-        return "<p class='muted'>Nothing hollow found.</p>"
+        return f"<p class='muted'>{'Nothing hollow found.' if review['totals']['ids_checked'] else 'Nothing to look behind: no IDS check ran.'}</p>"
     return "<div class=scroll><table><tr><th>Model</th><th>Requirement</th><th>What the values say</th></tr>" + "".join(out) + "</table></div>"
 
 
@@ -304,21 +330,24 @@ def render(
         items = [i for i in p.issues.load() if issues is None or issues(i)]
     else:
         items = list(issues)
-    sample = p.ids_file == IDS_FILE
+    sample = p.ids_file == IDS_FILE  # this repository's own IDS
     answer, line = verdict(review, items)
     t = review["totals"]
-    passed = t["ids_checked"] - t["ids_failed"]
-    pct = 100 * passed / max(t["ids_checked"], 1)
+    one = t["models"] == 1
+    count = WORDS.get(t["models"], str(t["models"]))
+    question = "Can this model be federated?" if one else f"Can these {count} models be federated?"
+    intro = "One discipline model" if one else f"{count.capitalize()} discipline models of one building"
+    reference = "" if one else f" {e(review['reference'])} is the reference the others are compared with."
+    notes = sorted({s["note"] for rows in review["ids"].values() for s in rows if s.get("note")})
+    note = "".join(f"<p class='flag bad'>The IDS was {e(n)}.</p>" for n in notes)
     return f"""<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>ids-review: {e(name)}</title>
-<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@62..125,100..900&display=swap" rel="stylesheet">
-<style>{CSS}</style></head><body><div class="frame">
-<header class="top"><span><b>ids-review</b> · {e(name)}</span><span>{e(review['ids_file'])} · {e(review['generated'][:16].replace('T', ' '))} UTC</span></header>
+<style>{font()}{CSS}</style></head><body><div class="frame">
+<header class="top"><span><b>ids-review</b> · {e(name)}</span><span>{e(review['ids_file'] or 'no IDS')} · {e(review['generated'][:16].replace('T', ' '))} UTC</span></header>
 
-<p class="statement">Can these {WORDS.get(t['models'], t['models'])} models be federated?</p>
+<p class="statement">{question}</p>
 <p class="answer">{e(answer)}</p>
-<p class="lede">{e(line)} IDS passed {pct:.1f}% of {num(t['ids_checked'])} checks: most problems are in what IDS can't see.</p>
+<p class="lede">{e(line)} {lede(t, review['ids_file'])}</p>
 <p class="how">Checks are deterministic and run on the models as delivered. The issues are the reviewer's judgement on that evidence: written by Claude through the ids-review MCP server.</p>
 
 <h2>Issues, by who has to act</h2>
@@ -326,12 +355,12 @@ def render(
 {issues_section(items, p, viewer)}
 
 <h2>The models</h2>
-<p class="sub">{e(str(WORDS.get(t['models'], t['models'])).capitalize())} discipline models of one building{', as exported from Revit' if sample else ''}. {e(review['reference'])} is the reference the others are compared with.</p>
+<p class="sub">{intro}{', as exported from Revit' if sample else ''}.{reference}</p>
 {models_table(review)}
 
 <h2>What IDS checked</h2>
 <p class="sub">Each specification against each model it applies to: how many elements it checked, and how many failed.</p>
-{ids_matrix(review)}
+{note}{ids_matrix(review)}
 
 <h3>Passed, but hollow</h3>
 <p class="sub">IDS checks that a value exists, not that it means anything. These requirements passed; their values don't hold up.</p>

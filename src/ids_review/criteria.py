@@ -15,7 +15,7 @@ from ifctester import ids
 
 from .checks import PLACEHOLDERS, facet_label
 from .federation import KINDS, TOLERANCE_M
-from .models import IDS_FILE, REFERENCE
+from .models import IDS_FILE, REFERENCE, Project
 
 
 def _value(facet) -> str | None:
@@ -142,14 +142,20 @@ METHOD = [
 RULES = "Don't invent facts the tools didn't return; check dates and names against them. Say when something is a judgement."
 
 
-def instructions() -> str:
-    """The MCP server's instructions, written from METHOD."""
+def instructions(project: Project | None = None) -> str:
+    """The MCP server's instructions, written from METHOD, with what is particular to the project."""
     head = (
         "You review IFC discipline models before they are federated: a design team checking its own models\n"
         "before release, or a coordinator receiving them. Work in this order:"
     )
     steps = "\n".join(f"{i}. {m['text']}" for i, m in enumerate(METHOD, 1))
-    return f"{head}\n{steps}\n{RULES}"
+    if project and project.models and project.reference != REFERENCE:
+        steps = steps.replace(f"{REFERENCE} is the reference model.", f"{project.reference} is the reference model.")
+    no_ids = (
+        "\nThis delivery has no IDS: run_ids, ids_failures and hollow_passes have nothing to check. Start with the "
+        "comparison of the models, and use value_profile for the properties that matter."
+    )
+    return f"{head}\n{steps}\n{RULES}{no_ids if project and project.models and project.ids_file is None else ''}"
 
 
 def everything(ids_file: Path | str = IDS_FILE) -> dict:

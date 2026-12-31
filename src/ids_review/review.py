@@ -22,7 +22,7 @@ def run(project: Project | None = None) -> dict:
     return {
         "generated": datetime.now(timezone.utc).isoformat(timespec="seconds"),
         "project": p.name,
-        "ids_file": p.ids_file.name,
+        "ids_file": p.ids_file.name if p.ids_file else None,
         "reference": p.reference,
         "models": [summary(d, project=p) for d in ds],
         "ids": ids_by_model,

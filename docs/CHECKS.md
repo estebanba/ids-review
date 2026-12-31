@@ -1,0 +1,49 @@
+# Checks
+
+What was checked, how and when.
+
+## 28 Dec 2026: other people's folders
+
+- The Clinic sample gives the same results as before the change: tool answers, the 13 tools' schemas, the server's
+  instructions, `review.json` and the report's text, compared by script.
+- buildingSMART's Simple-Scene (`buildingSMART/Certification-datasets`), its four building models in IFC4 and in
+  IFC4.3: a flat folder, names like `Building-Hvac.ifc`, no IDS. The report is written; one level is inconsistent.
+  These are small scenes: they show that the versions are read, not how well a real IFC4 project is reviewed.
+- With the Clinic's IDS (written for IFC2X3) on the IFC4 scene: it runs, and the report says the versions differ.
+- Classification codes are read in IFC2X3, IFC4 and IFC4X3 (tests with small models). Before, IFC4 stopped the review.
+- An empty folder, a broken IFC, a broken or missing IDS and an unknown reference each give a sentence, not an error trace.
+- Installed with `uvx` from a copy of the repository, as a stranger would: the report on a folder and from inside it,
+  and the server for another folder. What a tool refuses now reaches Claude with its reason; until today the MCP SDK
+  replaced it with "Error executing tool".
+- The report makes no web requests: the Archivo font is inside the file (about 120 kB).
+
+## 18 to 23 Dec 2026
+
+- `uv run ids-review`: 5 models, 12,206 IDS checks (563 failed), 6 hollow passes, 4 inconsistent levels,
+  6 georeference flags, 66 room differences, in 1.8 s.
+- `scripts/smoke_mcp.py`: 13 tools listed, 10 read calls OK. The first call takes 1.2 s (it opens the models);
+  the rest take under 0.3 s. Since 20 Dec it also records an issue with selectors in a scratch home (counts 254 and
+  the whole model) and checks that a wrong selector is refused.
+- Element selectors, 20 Dec 2026, in a live run started from IfcClerk (Claude Code, Opus 5.5, 138 s, 33 tool calls,
+  15 issues): every issue named its elements, and named them narrowly: the storeys "Level 1", "Level 2" and
+  "Roof - Mech", the 16 HVAC rooms that differ by number or name, the 102 failing terminals, the 254 doors that
+  passed with a placeholder.
+- The counts behind each issue were checked independently with IfcOpenShell queries: door fire ratings, wall
+  flags, classification codes, beam families, storeys, units, latitudes.
+- `scripts/fetch_models.py` re-downloaded a model byte-identical to the original.
+- Live review, 19 Dec 2026: Claude Code 2.1.325 with `claude-opus-5-5`, only the ids-review tools allowed. 91 s,
+  32 tool calls, 16 issues, report built (US$0.62).
+- Projects, 22 Dec 2026 (models, checks, issues, report and server reworked around `Project`): `uv run ids-review`
+  gives the same totals as before and the same `review.json` apart from its time and the new `project` key; the
+  report and `out/issues.json` are byte-identical apart from the time. The 13 tools' names, descriptions and input
+  schemas are identical to the old server's; the smoke test gives the same answers, character for character.
+  `uv run pytest`: 5 tests, two projects (architecture and structure; HVAC and plumbing) reviewed in one process,
+  each with its own issues and reference, the default issues untouched, a report with its own title and filter,
+  the server bound to one project.
+- Report viewed in Chrome at 1280 px light and dark, and at 390 px: no sideways scrolling; wide tables scroll in
+  their own box.
+
+- Viewer links, 23 Dec 2026: with `IDS_REVIEW_VIEWER=http://127.0.0.1:5430/#/clinic` the report links each element
+  selector of up to 300 elements to design-build-lab's workbench (`?model=<file>&select=<GlobalId>,...`). Opened
+  in the workbench, a link with the three `IfcStair` selected the stairs' 27 parts in the Architectural model;
+  a link to one HVAC terminal opened the HVAC model with it selected. `uv run pytest`: 6 passed.

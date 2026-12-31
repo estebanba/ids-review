@@ -62,3 +62,6 @@ Confirmed decisions, with the reason. Date and who decided in brackets.
     `record_issue` refuses an empty consultant or title and text over 200 (title), 80 (consultant) or 4,000
     characters (detail, evidence). The report takes a title and an issue filter, and credits the sample only
     when it uses this repository's IDS.
+18. **Made for other people's models** (28 Dec 2026, Esteban: "I would like people to use it"). The command line and the
+    server take a folder; the IDS is optional, because comparing the models doesn't need one; file names are free. The
+    report carries its font instead of loading it from Google: a confidential review shouldn't call a third party.

@@ -94,6 +94,8 @@ async def main() -> int:
                     if ok and name == "record_issue" and should_pass:
                         counts = [e["count"] for e in json.loads(body)["elements"]]
                         ok = counts == [254, 0]
+                    if not should_pass:
+                        ok = ok and "Unknown discipline 'Nowhere'" in body  # the agent is told why
                     failures += not ok
                     note = "refused as it should be" if not should_pass and result.is_error else body[:70].replace("\n", " ")
                     print(f"{'ok  ' if ok else 'FAIL'} {name:22} {len(body):>7,} chars        {note}")
