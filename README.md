@@ -11,9 +11,10 @@ through MCP and write an issue list for each team.
 An IDS (Information Delivery Specification) checks one model against a specification: does every door have a fire
 rating, does every space have a name. That is necessary, and it can be automated. Two kinds of problem get through:
 
-- **Hollow passes.** IDS checks that a value exists and has the right type, not that it means anything. In the
-  sample, all 254 doors pass "has a fire rating". Every one of them has the value `"Fire Rating"`: the parameter's
-  name, exported as its value.
+- **Hollow passes.** An IDS checks what it was written to check. It can require a list of values, a pattern or a range,
+  but many rules only ask for a value. In the sample, all 254 doors pass "has a fire rating", and every one has the
+  value `"Fire Rating"`: the parameter's name, exported as its value. A list of allowed ratings would have caught it.
+  It would not catch a rating that is allowed but was left on every door by default.
 - **Questions across files.** IDS reads one file, so it can't ask whether the HVAC model uses the architect's
   storeys, rooms and site. Those are the questions that decide whether models can be combined.
 

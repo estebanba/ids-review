@@ -11,6 +11,8 @@ import ifcopenshell.guid
 import pytest
 from mcp.server.mcpserver.exceptions import ToolError
 
+from ifctester import ids
+
 from ids_review import checks, cli, criteria, report, review, tools
 from ids_review.models import Project, ProjectError, discipline_names
 from ids_review.server import server
@@ -141,3 +143,34 @@ def test_a_missing_level_is_still_flagged(tmp_path):
         f.write(str(tmp_path / f"{name}.ifc"))
     r = review.run(Project.from_folder(tmp_path))
     assert [x["flags"] for x in r["storeys"]["levels"]] == [[], ["missing in Hvac"]]
+
+
+@pytest.mark.parametrize(
+    ("value", "rule", "hollow"),
+    [
+        (None, "any value", True),
+        ({"enumeration": ["F30", "F60"]}, "one of 'F30', 'F60'", True),  # allowed, but the same on every door
+        ({"pattern": "F[0-9]+"}, "the pattern F[0-9]+", True),
+        ("F30", "exactly 'F30'", False),  # what the rule asked for
+        ({"enumeration": ["F30"]}, "exactly 'F30'", False),
+    ],
+)
+def test_a_hollow_pass_says_what_its_rule_accepts(tmp_path, value, rule, hollow):
+    f = ifcopenshell.open(str(model(tmp_path / "a.ifc")))
+    doors = [f.create_entity("IfcDoor", GlobalId=ifcopenshell.guid.new()) for _ in range(12)]
+    rating = f.create_entity("IfcPropertySingleValue", Name="FireRating", NominalValue=f.create_entity("IfcLabel", "F30"))
+    pset = f.create_entity("IfcPropertySet", GlobalId=ifcopenshell.guid.new(), Name="Pset_DoorCommon", HasProperties=[rating])
+    f.create_entity("IfcRelDefinesByProperties", GlobalId=ifcopenshell.guid.new(), RelatedObjects=doors, RelatingPropertyDefinition=pset)
+    f.write(str(tmp_path / "a.ifc"))
+    doc, spec = ids.Ids(title="t"), ids.Specification(name="Doors", ifcVersion=["IFC4"])
+    spec.applicability.append(ids.Entity(name="IFCDOOR"))
+    required = ids.Restriction(options=value) if isinstance(value, dict) else value
+    spec.requirements.append(ids.Property(propertySet="Pset_DoorCommon", baseName="FireRating", dataType="IFCLABEL", value=required))
+    doc.specifications.append(spec)
+    doc.to_xml(str(tmp_path / "a.ids"))
+    p = Project.from_folder(tmp_path)
+    assert checks.accepts(checks.ids_run("a", p).specifications[0].requirements[0]) == rule
+    found = checks.hollow_passes("a", p)
+    assert [h["accepts"] for h in found] == ([rule] if hollow else [])
+    if hollow:
+        assert "The rule accepts" in report.render(review.run(p), p)

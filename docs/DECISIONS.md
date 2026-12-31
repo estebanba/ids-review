@@ -65,3 +65,6 @@ Confirmed decisions, with the reason. Date and who decided in brackets.
 18. **Made for other people's models** (28 Dec 2026, Esteban: "I would like people to use it"). The command line and the
     server take a folder; the IDS is optional, because comparing the models doesn't need one; file names are free. The
     report carries its font instead of loading it from Google: a confidential review shouldn't call a third party.
+19. **A hollow pass is about the rule as much as the value** (31 Dec 2026, Esteban). IDS can require lists, patterns,
+    ranges and simple conditions, so the texts no longer say it only checks that a value exists. Each hollow pass
+    shows what its rule accepts, so the reviewer can say how to tighten it, or that no rule would help.

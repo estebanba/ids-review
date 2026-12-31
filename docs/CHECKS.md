@@ -8,6 +8,16 @@ What was checked, how and when.
   building, IFC4 and IFC4.3, now has no inconsistent level. A model that has storeys but lacks one is still flagged.
 - The Clinic's `review.json` is unchanged.
 
+## 31 Dec 2026: what an IDS can ask
+
+Tried with small IFC4 models and IDS files, because the README said IDS only checks that a value exists. It can do more:
+
+- Doors with the rating "Fire Rating" pass a rule that asks for any value; they fail a list (F30, F60, F90) or a pattern.
+- A condition works through what a rule applies to: "walls with IsExternal = true must be F90" checked the two external
+  walls, passed one and failed one. A wall without an `IsExternal` value was skipped, and the result doesn't say so.
+- `hollow_passes` now says what each rule accepts, and leaves out rules that accept exactly one value: that value on
+  every element was reported as suspicious before. The Clinic's six hollow passes are the same.
+
 ## 28 Dec 2026: other people's folders
 
 - The Clinic sample gives the same results as before the change: tool answers, the 13 tools' schemas, the server's

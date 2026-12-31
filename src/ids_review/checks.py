@@ -1,8 +1,9 @@
 """Single-model checks: the IDS (deterministic), and the values behind its passes (evidence for judgement).
 
-IDS checks that a value exists and has the right type. It can't tell a real fire rating from the parameter's name
-exported as its value, or a classification reference from an empty one. `hollow_passes` profiles the values of
-every requirement that passed, so a reviewer (Claude, or a person) can judge whether the pass means anything.
+An IDS checks what it was written to check. It can ask for a list of values, a pattern or a range, but a rule that only
+asks for a value also passes the parameter's name exported as its value, and a listed value can still be a default left
+on every element. `hollow_passes` profiles the values of every requirement that passed and says what the rule accepts,
+so a reviewer (Claude, or a person) can judge whether the pass means anything, or whether the rule is too loose.
 """
 
 from __future__ import annotations
@@ -55,6 +56,41 @@ def facet_label(facet) -> str:
     if name == "Entity":
         return facet.name
     return name
+
+
+RANGE = {"minInclusive": "from", "minExclusive": "over", "maxInclusive": "up to", "maxExclusive": "under"}
+
+
+def _single(facet) -> str | None:
+    """The one value a requirement accepts, if it accepts exactly one."""
+    v = getattr(facet, "value", None)
+    options = getattr(v, "options", None)
+    if options is None:
+        return None if v is None else str(v)
+    listed = options.get("enumeration")
+    listed = listed if isinstance(listed, list) or listed is None else [listed]
+    return str(listed[0]) if listed and len(listed) == 1 else None
+
+
+def accepts(facet) -> str:
+    """What a requirement accepts, in words: any value, exactly one, a list, a pattern, a range, a length."""
+    if (one := _single(facet)) is not None:
+        return f"exactly {one!r}"
+    options = getattr(getattr(facet, "value", None), "options", None)
+    if not options:
+        return "any value"
+    parts = []
+    for key, v in options.items():
+        vs = v if isinstance(v, list) else [v]
+        if key == "enumeration":
+            parts.append("one of " + ", ".join(repr(str(x)) for x in vs[:12]) + (f" and {len(vs) - 12} more" if len(vs) > 12 else ""))
+        elif key == "pattern":
+            parts.append("the pattern " + " and ".join(str(x) for x in vs))
+        elif key in RANGE:
+            parts.append(f"{RANGE[key]} {vs[0]}")
+        else:
+            parts.append(f"{key} {vs[0]}")
+    return ", ".join(parts)
 
 
 def element_ref(e: ifcopenshell.entity_instance) -> dict:
@@ -198,7 +234,8 @@ def value_profile(discipline: str, entity: str, pset: str, prop: str, limit: int
 
 
 def hollow_passes(discipline: str, project: Project | None = None) -> list[dict]:
-    """Requirements that passed IDS whose values look empty, placeholder or suspiciously uniform."""
+    """Requirements that passed IDS whose values look empty, placeholder or suspiciously uniform, each with what the
+    rule accepts. A rule that accepts exactly one value is left out: that value everywhere is what it asked for."""
     found = []
     if _p(project).ids_file is None:
         return found
@@ -206,6 +243,8 @@ def hollow_passes(discipline: str, project: Project | None = None) -> list[dict]
         for r in spec.requirements:
             passed = list(r.passed_entities)
             if not passed:
+                continue
+            if _single(r) is not None:
                 continue
             kind = type(r).__name__
             if kind == "Property" and isinstance(r.propertySet, str) and isinstance(r.baseName, str):
@@ -215,6 +254,6 @@ def hollow_passes(discipline: str, project: Project | None = None) -> list[dict]
             else:
                 continue
             if p["flags"]:
-                found.append({"specification": spec.name, "requirement": facet_label(r), "passed": len(passed), **p})
+                found.append({"specification": spec.name, "requirement": facet_label(r), "passed": len(passed), "accepts": accepts(r), **p})
     return found
 

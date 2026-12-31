@@ -100,7 +100,7 @@ def lede(t: dict, ids_file: str | None) -> str:
     if not t["ids_checked"]:
         return "No specification of the IDS applies to anything in these models."
     pct = 100 * (t["ids_checked"] - t["ids_failed"]) / t["ids_checked"]
-    return f"IDS passed {pct:.1f}% of {num(t['ids_checked'])} checks: most problems are in what IDS can't see." if t["models"] > 1 else f"IDS passed {pct:.1f}% of {num(t['ids_checked'])} checks."
+    return f"IDS passed {pct:.1f}% of {num(t['ids_checked'])} checks. That covers what this IDS asks, one model at a time."
 
 
 def verdict(review: dict, items: list[dict]) -> tuple[str, str]:
@@ -228,7 +228,7 @@ def hollow_section(review: dict) -> str:
             flags = "".join(f"<p class='flag'>{e(f)}</p>" for f in h["flags"])
             out.append(
                 f"<tr><td><b>{e(d)}</b></td><td>{e(h['requirement'])}<br><span class='muted'>{e(h['specification'])}</span></td>"
-                f"<td>{flags}<span class='muted mono'>{values}</span></td></tr>"
+                f"<td>{flags}<span class='muted mono'>{values}</span><br><span class='muted'>The rule accepts {e(h['accepts'])}.</span></td></tr>"
             )
     if not out:
         return f"<p class='muted'>{'Nothing hollow found.' if review['totals']['ids_checked'] else 'Nothing to look behind: no IDS check ran.'}</p>"
@@ -366,7 +366,7 @@ def render(
 {note}{ids_matrix(review)}
 
 <h3>Passed, but hollow</h3>
-<p class="sub">IDS checks that a value exists, not that it means anything. These requirements passed; their values don't hold up.</p>
+<p class="sub">An IDS checks what it was written to check: a loose rule lets meaningless values through. These requirements passed; their values don't hold up, or need a second look.</p>
 {hollow_section(review)}
 
 <h2>Do the models describe the same building?</h2>

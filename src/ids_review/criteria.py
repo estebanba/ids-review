@@ -2,7 +2,7 @@
 
 Three kinds, kept apart because they are different things:
 - `specifications`: what the IDS requires, read from the file (no model needed).
-- `CHECKS`: deterministic checks that the IDS can't express. Like the IDS, they produce evidence, not judgement.
+- `CHECKS`: deterministic checks beyond the IDS: how good its passes are, and what no IDS can ask (several files). Like the IDS, they produce evidence, not judgement.
 - `METHOD`: how the reviewer (Claude, or a person) turns the evidence into issues. This is judgement, and the MCP
   server's instructions are written from it, so what an app shows and what the agent is told are the same text.
 """
@@ -63,8 +63,8 @@ CHECKS = [
         "tool": "hollow_passes",
         "what": "Every requirement that passed is profiled: the property's own name as its value, placeholders "
         f"({_placeholders}), one value on every element (10 or more), and classification references without a code.",
-        "why": "IDS checks that a value exists and has the right type; it can't tell a real fire rating from the "
-        "parameter's name exported as its value.",
+        "why": "An IDS can ask for a list of values, a pattern or a range, but a rule that only asks for a value also passes "
+        "the parameter's name exported as its value. And a value the rule allows can still be a default nobody chose.",
     },
     {
         "key": "profile",
@@ -117,8 +117,9 @@ METHOD = [
         "title": "Question the passes",
         "text": "hollow_passes: requirements that passed IDS whose values are empty, placeholders or suspiciously uniform. "
         "Use value_profile to compare the same property across models (e.g. load-bearing walls in architecture vs "
-        "structure). For each, say why the IDS passed it, why it is still suspect, and the tighter IDS rule that "
-        "would catch it.",
+        "structure). For each, say why the IDS passed it (`accepts` is what the rule allows), why it is still suspect, and "
+        "the tighter IDS rule that would catch it (a list of values, a pattern, a range), or that no rule can: a value "
+        "the rule allows, left on every element, is a question for the team.",
     },
     {
         "title": "Same building",
