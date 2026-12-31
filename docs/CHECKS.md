@@ -2,12 +2,19 @@
 
 What was checked, how and when.
 
+## 31 Dec 2026: models without storeys
+
+- A model without any storeys no longer counts as missing every level; the report says "no storeys". The Simple-Scene
+  building, IFC4 and IFC4.3, now has no inconsistent level. A model that has storeys but lacks one is still flagged.
+- The Clinic's `review.json` is unchanged.
+
 ## 28 Dec 2026: other people's folders
 
 - The Clinic sample gives the same results as before the change: tool answers, the 13 tools' schemas, the server's
   instructions, `review.json` and the report's text, compared by script.
 - buildingSMART's Simple-Scene (`buildingSMART/Certification-datasets`), its four building models in IFC4 and in
-  IFC4.3: a flat folder, names like `Building-Hvac.ifc`, no IDS. The report is written; one level is inconsistent.
+  IFC4.3: a flat folder, names like `Building-Hvac.ifc`, no IDS. The report is written; the only difference
+  was the landscape, which has no storeys.
   These are small scenes: they show that the versions are read, not how well a real IFC4 project is reviewed.
 - With the Clinic's IDS (written for IFC2X3) on the IFC4 scene: it runs, and the report says the versions differ.
 - Classification codes are read in IFC2X3, IFC4 and IFC4X3 (tests with small models). Before, IFC4 stopped the review.

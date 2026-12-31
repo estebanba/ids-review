@@ -22,13 +22,15 @@ TOLERANCE_M = 0.05  # storeys closer than this are the same level
 
 
 def compare_storeys(project: Project | None = None) -> dict:
-    """Every level found in any model, with each model's storey name at that level (or none)."""
+    """Every level found in any model, with each model's storey name at that level (or none). A model without any
+    storeys (a landscape, say) has no levels to miss: it is named in `without_storeys` instead of flagged at each one."""
     p = _p(project)
     per_model = {}
     for d in p.disciplines():
         m = p.open_model(d)
         k = metres(m)
         per_model[d] = sorted(((s.Name or "", round((s.Elevation or 0) * k, 3) + 0.0) for s in m.by_type("IfcBuildingStorey")), key=lambda x: x[1])
+    without = [d for d, rows in per_model.items() if not rows]
     levels: list[float] = []
     for rows in per_model.values():
         for _, z in rows:
@@ -42,10 +44,10 @@ def compare_storeys(project: Project | None = None) -> dict:
         flags = []
         if len(present) > 1:
             flags.append("names differ")
-        if any(n is None for n in names.values()):
-            flags.append("missing in " + ", ".join(d for d, n in names.items() if n is None))
+        if missing := [d for d, n in names.items() if n is None and d not in without]:
+            flags.append("missing in " + ", ".join(missing))
         table.append({"elevation_m": z, "names": names, "flags": flags})
-    return {"tolerance_m": TOLERANCE_M, "levels": table, "consistent": all(not r["flags"] for r in table)}
+    return {"tolerance_m": TOLERANCE_M, "levels": table, "consistent": all(not r["flags"] for r in table), **({"without_storeys": without} if without else {})}
 
 
 # ---------- units and georeference ----------

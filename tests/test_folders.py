@@ -16,13 +16,14 @@ from ids_review.models import Project, ProjectError, discipline_names
 from ids_review.server import server
 
 
-def model(path, storey="Level 1", schema="IFC4", code=None):
+def model(path, storey: str | None = "Level 1", schema="IFC4", code=None):
     f = ifcopenshell.file(schema=schema)
     new = lambda cls, **kw: f.create_entity(cls, GlobalId=ifcopenshell.guid.new(), **kw)  # noqa: E731
     metre = f.create_entity("IfcSIUnit", UnitType="LENGTHUNIT", Name="METRE")
     new("IfcProject", Name="P", UnitsInContext=f.create_entity("IfcUnitAssignment", Units=[metre]))
     new("IfcSite", Name="S")
-    new("IfcBuildingStorey", Name=storey, Elevation=0.0)
+    if storey:
+        new("IfcBuildingStorey", Name=storey, Elevation=0.0)
     if code is not None:
         door = new("IfcDoor", Name="D")
         field = "Identification" if schema != "IFC2X3" else "ItemReference"
@@ -120,3 +121,23 @@ def test_the_server_says_why_it_refuses(folder, tmp_path_factory):
         else:
             with pytest.raises(ToolError, match=why):
                 asyncio.run(s.call_tool(*call))
+
+
+def test_a_model_without_storeys_misses_none(tmp_path):
+    model(tmp_path / "T-Architecture.ifc")
+    model(tmp_path / "T-Landscape.ifc", storey=None)
+    p = Project.from_folder(tmp_path)
+    r = review.run(p)
+    assert r["storeys"]["consistent"] and r["storeys"]["without_storeys"] == ["Landscape"]
+    page = report.render(r, p)
+    assert "no storeys" in page and "Not as delivered" not in page
+
+
+def test_a_missing_level_is_still_flagged(tmp_path):
+    for name, z in (("T-Architecture", (0.0, 3.0)), ("T-Hvac", (0.0,))):
+        f = ifcopenshell.open(str(model(tmp_path / f"{name}.ifc")))
+        for e in z[1:]:
+            f.create_entity("IfcBuildingStorey", GlobalId=ifcopenshell.guid.new(), Name="Level 2", Elevation=e)
+        f.write(str(tmp_path / f"{name}.ifc"))
+    r = review.run(Project.from_folder(tmp_path))
+    assert [x["flags"] for x in r["storeys"]["levels"]] == [[], ["missing in Hvac"]]

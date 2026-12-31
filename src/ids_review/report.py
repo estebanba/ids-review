@@ -238,13 +238,16 @@ def hollow_section(review: dict) -> str:
 def storeys_table(review: dict) -> str:
     ds = [m["discipline"] for m in review["models"]]
     ref = review["reference"]
+    without = review["storeys"].get("without_storeys", [])
     rows = []
     for lvl in review["storeys"]["levels"]:
         r_name = lvl["names"].get(ref)
         cells = []
         for d in ds:
             n = lvl["names"].get(d)
-            if n is None:
+            if d in without:
+                cells.append("<td class='muted'>no storeys</td>")
+            elif n is None:
                 cells.append("<td class='bad'>missing</td>")
             elif r_name is not None and n != r_name:
                 cells.append(f"<td class='bad'>{e(n)}</td>")
