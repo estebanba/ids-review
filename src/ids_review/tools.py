@@ -145,24 +145,24 @@ def propose_rule(
     attribute: str | None = None,
     classification: str | None = None,
     only_if_present: bool = False,
-    issue_id: int | None = None,
+    issue_ids: list[int] | None = None,
     *,
     project: Project | None = None,
 ) -> dict:
     """Propose an IDS rule so the next delivery is checked for a finding without a reviewer. Use it when asked to improve
     the IDS, after the issues are recorded. The rule is tried on the models at once; a person accepts or rejects it.
     entity: the class it applies to ("IfcDoor"; subclasses are included). Where it looks, one of: property_set with
-      property; attribute ("Name"); classification (the system's name, "UniFormat").
-    What it accepts, one of: values (a list; for storeys, the reference model's names); pattern (the whole value, as an XML
-      Schema pattern: "[A-Z][0-9]{4,7}"). only_if_present: an element without the value passes.
-    reason: what the rule prevents. source: where the allowed values come from (the reference model, a named standard, or
-      "to be confirmed by ..."). Never invent a list and call it a standard. issue_id: the issue it comes from.
-    Read the result: finding.caught against finding.elements says if it catches what the issue is about, also_fails what
-    else it fails, values_in_no_model the values nobody uses yet. Propose again to replace it. Don't propose a rule for
-    what an IDS can't ask: comparing two files or two elements, a level missing from a model, or whether an allowed
-    value is true."""
+      property; attribute ("Name"); classification (the system's name).
+    What it accepts, one of: values (a list); pattern (the whole value, as an XML Schema pattern, e.g. "AB-[0-9]+" for
+      AB-1, AB-27). only_if_present: an element without the value passes.
+    reason: what the rule prevents. source: where the allowed values come from (a model, a named standard, or "to be
+      confirmed by ..."). Never invent a list and call it a standard. issue_ids: every issue the rule covers.
+    Read the result: findings.caught against findings.elements says if it catches what those issues are about,
+    also_fails what else it fails (look at those before you say they are wrong), values_in_no_model the values nobody
+    uses yet. Propose again to replace it. Don't propose a rule for what an IDS can't ask: comparing two files or two
+    elements, a level missing from a model, or whether an allowed value is true."""
     return rules.summary(
-        rules.propose(name, entity, reason, source, values, pattern, property_set, property, attribute, classification, only_if_present, issue_id, project)
+        rules.propose(name, entity, reason, source, values, pattern, property_set, property, attribute, classification, only_if_present, issue_ids, project)
     )
 
 

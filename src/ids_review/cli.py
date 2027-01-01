@@ -99,8 +99,8 @@ def rules_main() -> None:
         print(f"{r['id']:>3}  {r['status']:9} {r['name']}")
         print(f"     {r['applies_to']}, {r['requirement']}: {r['accepts']}")
         print(f"     values: {r['source']}" + (f"; in no model yet: {', '.join(t['values_in_no_model'][:12])}" if t.get("values_in_no_model") else ""))
-        n = t.get("finding")
-        print(f"     would have failed {t['failed']:,} of {t['checked']:,}" + (f"; {n['caught']:,} of the finding's {n['elements']:,} elements, {n['also_fails']:,} others" if n else ""))
+        n = t.get("findings")
+        print(f"     would have failed {t['failed']:,} of {t['checked']:,}" + (f"; {n['caught']:,} of the findings' {n['elements']:,} elements, {n['also_fails']:,} others" if n else ""))
     if f:
         print(f"\nnext IDS  {f}\nCheck the next delivery with: ids-review <folder> --ids {f}")
     else:

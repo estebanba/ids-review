@@ -2,6 +2,30 @@
 
 What was checked, how and when.
 
+## 1 Jan 2027: a live review that proposes rules
+
+Claude Code 2.1.358 with `claude-opus-5-6` on a copy of the Clinic, only the ids-review tools, the README's two questions.
+
+- The review: 113 s, 43 tool calls, 16 issues, US$1.02. The rules, in the same session: 28 s, 6 tool calls, US$0.19.
+- Four rules proposed: storey names (5 of 18 fail), a UniFormat code pattern (1,610 of 2,742), a figure in the door's fire
+  rating (254 of 254), the format of room numbers (6 of 798). All four were accepted in the copy and the resulting IDS
+  run on the same models: 16,018 checks, 2,438 failed, 3 hollow passes, as the trials said.
+- It named the source of each rule's values and what is to be confirmed, invented no list of fire ratings, and left
+  what an IDS can't check (location, missing rooms and levels, valid but doubtful flags) to the reviewer.
+- Not all its own: the tool's description suggests the reference model's storey names and carries the same UniFormat
+  pattern as an example. The door and room rules had no such hint.
+- Weak points: a rule could name one issue only, so the storey rule, which covers three, showed "3 more" as if it went
+  too far. The room rule also failed "S100 Chiller Pad" and "E1R Elevator", rooms only the HVAC model has, which may be right.
+
+**Repeated the same day,** after two changes: a rule can cover several issues, and the tool's description no longer
+carries those two hints. A new session, with only the 16 recorded issues, was asked for rules: 46 s, 18 tool calls, US$0.47.
+
+- The same four subjects. Storey names: the same list, now 5 of the findings' 5 elements and nothing else. UniFormat: its
+  own pattern from the Electrical model's codes, stricter than the old hint. Door ratings: a notation it says is its own
+  proposal, to be confirmed. Room numbers: it saw that its first pattern failed valid rooms, and loosened it.
+- The room rule still fails the architect's own room 2D04A; it says so and asks which spelling is right.
+- Two runs on one sample: this shows that it works, not how reliably.
+
 ## 31 Dec 2026: from findings to rules
 
 On the Clinic, by script (no Claude): three findings written as rules with `propose_rule`, accepted with
@@ -16,7 +40,7 @@ On the Clinic, by script (no Claude): three findings written as rules with `prop
 - Round one: 12,206 checks, 563 failed, 6 hollow passes. Round two: 15,220 checks, 2,432 failed, 3 hollow passes: the
   three left are yes/no flags with the same value everywhere, which no rule can judge.
 - The new file is valid IDS, and the original specifications in it are unchanged (test).
-- Not checked yet: Claude proposing the rules itself, in a live review.
+- Claude proposing the rules itself: see 1 Jan 2027.
 
 ## 31 Dec 2026: other people's IDS files
 

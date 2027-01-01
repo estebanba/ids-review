@@ -196,11 +196,11 @@ def rules_section(p: Project) -> str:
     for r in map(rules.summary, rules.load(p)):
         t = r["result"]
         per = ", ".join(f"{e(m['discipline'])} {num(m['failed'])} of {num(m['checked'])}" for m in t["models"] if m["failed"]) or "nothing"
-        f = t.get("finding")
-        match = f"<br><span class='muted'>{num(f['caught'])} of the finding's {num(f['elements'])} elements" + (f", and {num(f['also_fails'])} more" if f["also_fails"] else "") + "</span>" if f else ""
+        f = t.get("findings")
+        match = f"<br><span class='muted'>{num(f['caught'])} of the findings' {num(f['elements'])} elements" + (f", and {num(f['also_fails'])} more" if f["also_fails"] else "") + "</span>" if f else ""
         unused = t.get("values_in_no_model")
         confirm = f"<br><span class='muted'>In no model yet, to be confirmed: {e(', '.join(unused[:12]))}</span>" if unused else ""
-        origin = f"<br><span class='muted'>From: {e(r['finding'])}</span>" if r["finding"] else ""
+        origin = f"<br><span class='muted'>From: {e('; '.join(r['findings']))}</span>" if r["findings"] else ""
         rows.append(
             f"<tr><td><b>{e(r['name'])}</b>{origin}</td><td>{e(r['applies_to'])}, {e(r['requirement'])}: {e(r['accepts'])}"
             f"<br><span class='muted'>Values: {e(r['source'])}</span>{confirm}</td><td>{per}{match}</td><td>{e(r['status'])}</td></tr>"

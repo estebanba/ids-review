@@ -54,8 +54,8 @@ def test_a_finding_becomes_a_rule_the_next_round_catches(folder):
     assert len(checks.hollow_passes("house", p)) == 1 and checks.ids_summary("house", project=p)[0]["failed"] == 0
     door = {"discipline": "house", "specification": "Doors have a rating", "which": "passed"}
     i = issues.record("Architect", "Placeholder ratings", "d", "e", elements=[door], project=p)
-    r = tools.propose_rule(**DOORS, values=["F30", "F60"], issue_id=i["id"], project=p)
-    assert r["result"]["finding"] == {"elements": 12, "caught": 12, "also_fails": 0}
+    r = tools.propose_rule(**DOORS, values=["F30", "F60"], issue_ids=[i["id"]], project=p)
+    assert r["result"]["findings"] == {"elements": 12, "caught": 12, "also_fails": 0}
     assert r["result"]["values_in_no_model"] == ["F30", "F60"]
     assert rules.write(p) is None  # proposed is not accepted
     rules.decide([r["id"]], "accepted", p)
@@ -96,7 +96,7 @@ def test_numbers(folder):
         ({"entity": "IfcProduct"}, "narrower"),
         ({"entity": "IfcWindow"}, "check nothing"),
         ({"values": None, "pattern": "[A-"}, "can't be run"),
-        ({"issue_id": 9}, "No issue 9"),
+        ({"issue_ids": [9]}, "No issue 9"),
         ({"source": " "}, "source is empty"),
         ({"entity": "IfcWall", "property_set": "Pset_WallCommon", "property": "LoadBearing"}, "yes/no"),
     ],
@@ -146,3 +146,13 @@ def test_without_an_ids_the_rules_start_one(folder):
 
 def test_the_agent_cannot_accept():
     assert {"propose_rule", "list_rules"} <= set(tools.TOOLS) and not {"accept_rule", "decide", "write_ids"} & set(tools.TOOLS)
+
+
+def test_a_rule_from_several_findings(folder):
+    p = Project.from_folder(folder)
+    doors = [d.GlobalId for d in p.open_model("house").by_type("IfcDoor")]
+    a, b = (issues.record("Architect", t, "d", "e", elements=[{"discipline": "house", "global_ids": g}], project=p)["id"] for t, g in (("North", doors[:5]), ("South", doors[5:10])))
+    r = tools.propose_rule(**DOORS, values=["F30"], issue_ids=[a, b], project=p)
+    assert r["findings"] == ["North", "South"] and r["result"]["findings"] == {"elements": 10, "caught": 10, "also_fails": 2}
+    rules.decide([r["id"]], "accepted", p)
+    assert "From the findings “North”, “South”" in rules.write(p).read_text()

@@ -98,6 +98,10 @@ def _read(rule: dict, e) -> object:
     return None
 
 
+def _origin(findings: list[str]) -> str:
+    return "" if not findings else f" From the finding{'s' if len(findings) > 1 else ''} " + ", ".join(f"“{t}”" for t in findings) + "."
+
+
 def specification(rule: dict) -> ids.Specification:
     """The rule as a specification of its own, with where it comes from."""
     if rule["pattern"]:
@@ -117,7 +121,7 @@ def specification(rule: dict) -> ids.Specification:
     s = ids.Specification(
         name=rule["name"],
         ifcVersion=rule["ifc_versions"],
-        description=f"{rule['reason']} Allowed values: {rule['source']}." + (f" From the finding “{rule['finding']}”." if rule["finding"] else ""),
+        description=f"{rule['reason']} Allowed values: {rule['source']}." + _origin(rule["findings"]),
     )
     s.applicability.append(ids.Entity(name=classes[0] if len(classes) == 1 else ids.Restriction(options={"enumeration": classes})))
     s.requirements.append(facet)
@@ -128,8 +132,8 @@ def specification(rule: dict) -> ids.Specification:
 
 
 def trial(rule: dict, p: Project) -> dict:
-    """The rule run on the models under review: what it would fail and on which values, whether that is what the finding
-    was about, and which of the allowed values no model uses (nobody has confirmed those)."""
+    """The rule run on the models under review: what it would fail and on which values, whether that is what the findings
+    were about, and which of the allowed values no model uses (nobody has confirmed those)."""
     models, failed, used = [], {}, set()
     for d in p.disciplines():
         doc = ids.Ids(title="trial")
@@ -156,14 +160,13 @@ def trial(rule: dict, p: Project) -> dict:
     if not models:
         raise ValueError(f"No model has an element of {', '.join(rule['classes'][:3])}: the rule would check nothing")
     out = {"checked": sum(m["checked"] for m in models), "failed": sum(m["failed"] for m in models), "models": models}
-    if rule["issue_id"] is not None:
-        issue = next((i for i in p.issues.load() if i["id"] == rule["issue_id"]), None)
-        about = {}
-        for sel in (issue or {}).get("elements") or []:
+    if rule["issue_ids"]:
+        about: dict[str, set] = {}
+        for sel in [x for i in p.issues.load() if i["id"] in rule["issue_ids"] for x in i.get("elements") or []]:
             about.setdefault(sel["discipline"], set()).update(selectors.resolve(sel, p)["global_ids"])
         if n := sum(len(v) for v in about.values()):
             caught = sum(len(v & failed.get(d, set())) for d, v in about.items())
-            out["finding"] = {"elements": n, "caught": caught, "also_fails": out["failed"] - caught}
+            out["findings"] = {"elements": n, "caught": caught, "also_fails": out["failed"] - caught}
     if rule["values"]:
         out["values_in_no_model"] = [v for v in rule["values"] if v not in used]
     return out
@@ -230,7 +233,7 @@ def propose(
     attribute: str | None = None,
     classification: str | None = None,
     only_if_present: bool = False,
-    issue_id: int | None = None,
+    issue_ids: list[int] | None = None,
     project: Project | None = None,
 ) -> dict:
     """Try a rule on the models and keep it as a proposal, with the result. Raises ValueError with what is wrong."""
@@ -239,9 +242,10 @@ def propose(
         raise ValueError("A property needs both property_set and property")
     if sum(map(bool, (property_set, attribute, classification))) != 1:
         raise ValueError("Say where the rule looks: property_set and property, or attribute, or classification")
-    issue = next((i for i in p.issues.load() if i["id"] == issue_id), None)
-    if issue_id is not None and issue is None:
-        raise ValueError(f"No issue {issue_id}")
+    titles = {i["id"]: i["title"] for i in p.issues.load()}
+    issue_ids = list(dict.fromkeys(issue_ids or []))
+    if unknown := [i for i in issue_ids if i not in titles]:
+        raise ValueError(f"No issue {', '.join(map(str, unknown))}")
     rule = {
         "name": _text("name", name),
         "entity": entity,
@@ -254,8 +258,8 @@ def propose(
         "only_if_present": bool(only_if_present),
         "reason": _text("reason", reason),
         "source": _text("source", source).rstrip("."),
-        "issue_id": issue_id,
-        "finding": issue["title"] if issue else None,
+        "issue_ids": issue_ids,
+        "findings": [titles[i] for i in issue_ids],
         "ifc_versions": sorted({VERSIONS.get(p.open_model(d).schema_identifier, p.open_model(d).schema) for d in p.disciplines()}),
         "base_ids": p.ids_file.name if p.ids_file else None,
     }
@@ -282,7 +286,7 @@ def summary(r: dict) -> dict:
     """A rule as the tools answer with it."""
     where = f"{r['property_set']}.{r['property']}" if r["property_set"] else f"attribute {r['attribute']}" if r["attribute"] else f"classification {r['classification']}"
     out = {"id": r["id"], "status": r["status"], "name": r["name"], "applies_to": r["entity"], "requirement": where}
-    out |= {"accepts": accepts(specification(r).requirements[0]), "source": r["source"], "finding": r["finding"], "result": r["result"]}
+    out |= {"accepts": accepts(specification(r).requirements[0]), "source": r["source"], "findings": r["findings"], "result": r["result"]}
     return out | ({"rejected_before": r["rejected_before"]} if r.get("rejected_before") else {})
 
 
