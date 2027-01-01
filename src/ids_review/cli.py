@@ -1,7 +1,7 @@
-"""Command line: run the deterministic review and write the report (no Claude needed).
+"""Command line: run the deterministic review and write the report (no model needed).
 
     ids-review [folder]        # <folder>/out/review.json and report.html (with any issues already recorded)
-    ids-review-rules [folder]  # the rules Claude proposed for the next IDS: accept, change or reject them
+    ids-review-rules [folder]  # the rules the agent proposed for the next IDS: accept, change or reject them
 """
 
 from __future__ import annotations
@@ -92,7 +92,7 @@ def rules_main() -> None:
     except ValueError as x:
         sys.exit(str(x))
     if not shown:
-        print("No rules proposed yet. Ask Claude, after a review: “Turn what you found into rules for the next IDS.”")
+        print("No rules proposed yet. Ask your agent, after a review: “Turn what you found into rules for the next IDS.”")
         return
     for r in shown:
         t = r["result"]

@@ -1,7 +1,7 @@
 [project]
 name = "ids-review"
 version = "0.1.0"
-description = "Claude reviews IFC models against their IDS, questions what passed, and compares the models with each other. MCP server, IfcOpenShell, IfcTester."
+description = "Checks IFC models against their IDS, questions what passed, and compares the models with each other, so an AI agent can draft the issues. MCP server, IfcOpenShell, IfcTester."
 readme = "README.md"
 license = "MIT"
 license-files = ["LICENSE"]

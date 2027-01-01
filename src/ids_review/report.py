@@ -161,7 +161,7 @@ def _links(selectors: list[dict], p: Project, base: str) -> str:
 def issues_section(items: list[dict], p: Project | None = None, viewer: str | None = None) -> str:
     if not items:
         return (
-            "<div class='empty'>No issues written yet. Connect the MCP server to Claude and ask: "
+            "<div class='empty'>No issues written yet. Connect an agent to the MCP server and ask: "
             "<i>“Can these models be federated? Review them and record what each consultant has to fix.”</i></div>"
         )
     order = {"blocker": 0, "major": 1, "minor": 2}
@@ -376,7 +376,7 @@ def render(
 <p class="statement">{question}</p>
 <p class="answer">{e(answer)}</p>
 <p class="lede">{e(line)} {lede(t, review['ids_file'])}</p>
-<p class="how">Checks are deterministic and run on the models as delivered. The issues are the reviewer's judgement on that evidence: written by Claude through the ids-review MCP server.</p>
+<p class="how">Checks are deterministic and run on the models as delivered. The issues are the reviewer's judgement on that evidence: an AI agent's, through the ids-review MCP server, or a person's.</p>
 
 <h2>Issues, by who has to act</h2>
 <p class="sub">What each consultant has to fix or decide before the models can be combined.</p>

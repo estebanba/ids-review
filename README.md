@@ -1,8 +1,8 @@
 # ids-review
 
 Checks the IFC models of a building before they are combined. It runs your IDS on each model, looks behind the values
-that passed, and compares the models with each other: storeys, units, site, rooms. Claude can then judge the results
-through MCP and write an issue list for each team.
+that passed, and compares the models with each other: storeys, units, site, rooms. An AI agent can then judge the
+results through MCP and write an issue list for each team. It works with the model and the harness you choose.
 
 ![The review report: "Can these five models be federated? Not yet."](docs/report.png)
 
@@ -19,7 +19,7 @@ rating, does every space have a name. That is necessary, and it can be automated
   storeys, rooms and site. Those are the questions that decide whether models can be combined.
 
 ids-review runs the IDS, profiles the values behind every pass, compares the models with each other, and hands the
-evidence to Claude through MCP. Claude decides what matters, groups findings by cause and by who has to act, and
+evidence to an agent through MCP. The agent decides what matters, groups findings by cause and by who has to act, and
 records the issues. Then a report shows the answer, the issues and the evidence on one page.
 
 ## Use it on your models
@@ -34,7 +34,7 @@ my-building/
   requirements.ids            optional
 ```
 
-**The report, without Claude:**
+**The report, without any model:**
 
 ```sh
 uvx --from git+https://github.com/estebanba/ids-review ids-review my-building
@@ -43,26 +43,40 @@ uvx --from git+https://github.com/estebanba/ids-review ids-review my-building
 It writes `my-building/out/report.html`: one file that opens from disk and loads nothing from the web.
 
 The first run downloads about 75 MB (IfcOpenShell and its companions); later runs start at once. Do it once before you
-add the server to Claude, which doesn't wait that long for a server to start.
+connect an agent, because a harness may not wait that long for a server to start.
 
-**With Claude Code,** add the server once, with the full path to the folder:
+**With an agent.** ids-review is a local MCP server (stdio) and calls no model itself. Use any harness that can start
+one (a coding agent, a desktop app, your own program), with the model you prefer, hosted or local. Give it this command,
+with the full path to the folder. Many harnesses take it as JSON:
+
+```json
+{ "mcpServers": { "ids-review": { "command": "uvx", "args": ["--from", "git+https://github.com/estebanba/ids-review", "ids-review-mcp", "/path/to/my-building"] } } }
+```
+
+Others have a settings page, another file format or a command, with the same command and arguments. In Claude Code, for
+example:
 
 ```sh
 claude mcp add ids-review -- uvx --from git+https://github.com/estebanba/ids-review ids-review-mcp /path/to/my-building
 ```
 
-Then start `claude` and ask:
+Then ask:
 
 > Can these models be federated? Review them and record what each consultant has to fix.
 
-Claude reads the results through 15 tools, records the issues, and writes them into the same report. What the tools
-return (names, counts, property values, GlobalIds) goes to Claude; the IFC files stay on your computer.
+The agent reads the results through 15 tools, records the issues, and writes them into the same report. What the tools
+return (names, counts, property values, GlobalIds) goes to the model you use; ids-review doesn't send the IFC files
+anywhere. With a local model, the results stay on your computer too.
+
+**Which model?** It has to be good at calling tools over many steps: the reviews so far took 32 to 43 calls. So far
+only Claude models have been tried, in Claude Code ([docs/CHECKS.md](docs/CHECKS.md)). How well another model judges the
+same evidence is untested.
 
 **Turn what it found into rules.** After a review, ask:
 
 > Turn what you found into rules for the next IDS.
 
-Claude proposes rules (a list of values or a pattern for a property, an attribute or a classification), and each is
+The agent proposes rules (a list of values or a pattern for a property, an attribute or a classification), and each is
 tried on your models at once: what it would have failed, and whether that is what the findings were about. You decide:
 
 ```sh
@@ -74,12 +88,6 @@ uvx --from git+https://github.com/estebanba/ids-review ids-review-rules my-build
 Your IDS isn't changed: the new file holds its specifications as they are, plus the accepted rules, each with the
 findings it came from. Allowed values that no model uses yet are listed, because nobody has confirmed them. Check the
 next delivery with `--ids`.
-
-**With Claude Desktop,** add to `claude_desktop_config.json`:
-
-```json
-{ "mcpServers": { "ids-review": { "command": "uvx", "args": ["--from", "git+https://github.com/estebanba/ids-review", "ids-review-mcp", "/path/to/my-building"] } } }
-```
 
 **Good to know**
 
@@ -107,7 +115,7 @@ These are the findings, from two reviews of the same evidence (see below):
 | 461 bar joists have no material (one family) | failed, correctly |
 | 102 accessories (grab bars, mirrors …) exported as flow terminals | failed, for the wrong reason: the class is wrong, not the classification |
 
-**Who wrote the issues.** On 19 Dec a Claude Code session ran the review unattended. It was connected to this
+**Who wrote the issues.** On 19 Dec an agent (Claude Opus 5.5 in Claude Code) ran the review unattended. It was connected to this
 server, had only its tools, and got one prompt. It took 91 seconds and 32 tool calls, and recorded 16 issues for
 5 consultants, 4 of them blocking. The report and screenshots show that run. A scripted review the day before
 reached the same core findings with different severities and groupings; it read three findings more deeply (the
@@ -123,7 +131,7 @@ uv run python scripts/fetch_models.py   # the five models, about 120 MB
 uv run ids-review
 ```
 
-In this folder, Claude Code finds the server through `.mcp.json` (approve it once).
+A harness that reads `.mcp.json` (Claude Code does) finds the server in this folder.
 
 ## How it works
 
@@ -132,7 +140,7 @@ models/*.ifc ──▶ checks.py      IDS via IfcTester; the values behind each 
             └──▶ federation.py  storeys, units, site and true north, rooms matched by number
                        │
                        ▼
-                 server.py  ──MCP (stdio)──▶  Claude: judges, groups by cause, record_issue
+                 server.py  ──MCP (stdio)──▶  the agent: judges, groups by cause, record_issue
                        │                                        │
                        ▼                                        ▼
                  report.py  ◀──────────────────────────  out/issues.json
@@ -167,7 +175,7 @@ models/*.ifc ──▶ checks.py      IDS via IfcTester; the values behind each 
 | `propose_rule`, `list_rules` | A rule for the next IDS, tried on the models: what it would have failed, compared with the findings it covers. Accepting it is the person's command, not a tool |
 | `build_report` | Runs all checks and writes `out/report.html` with the issues |
 
-The server's instructions give Claude the review order: IDS, then hollow passes, then cross-model checks, then
+The server's instructions give the agent the review order: IDS, then hollow passes, then cross-model checks, then
 judgement and issues. They also carry the follow-ups of the live run: group teams by source model, ask whether an
 IDS failure is a wrong IFC class, give a tighter IDS rule for each hollow pass, check facts against the tools. They
 are written for both cases: a design team checking its own models before release, or a coordinator receiving them.
@@ -208,7 +216,7 @@ issue's elements to it: `IDS_REVIEW_VIEWER=http://127.0.0.1:5430/#/clinic uv run
 | `src/ids_review/rules.py` | From a finding to an IDS rule: propose, try, accept, write the next IDS |
 | `src/ids_review/tools.py` | The 15 tools as plain functions, each taking a project |
 | `src/ids_review/server.py` | The MCP server (MCP Python SDK 2.x, `MCPServer`): registers the tools for one project |
-| `src/ids_review/cli.py` | `ids-review [folder]`: checks and report without Claude |
+| `src/ids_review/cli.py` | `ids-review [folder]`: checks and report without a model |
 | `scripts/build_ids.py` | Generates `ids/clinic.ids` with IfcTester (IDS 1.0, IFC2X3) |
 | `scripts/fetch_models.py` | Downloads the sample models |
 | `scripts/smoke_mcp.py` | Protocol-level smoke test |
@@ -216,14 +224,14 @@ issue's elements to it: `IDS_REVIEW_VIEWER=http://127.0.0.1:5430/#/clinic uv run
 | `tests/` | `uv run pytest`: any folder, IFC version or missing IDS (small models made in the test); two projects in one process (needs the sample) |
 | `docs/CHECKS.md` | What was checked, how and when |
 | `docs/DECISIONS.md` | Why it is built this way |
-| `docs/LIVE_RUN_2026-12-19.md` | The first unattended review in Claude Code, compared with the scripted one |
+| `docs/LIVE_RUN_2026-12-19.md` | The first unattended review by an agent, compared with the scripted one |
 | `docs/live-run-2026-12-19.jsonl` | That review's recording, cleaned; IfcClerk's sample replays it |
 
 ## Known limits
 
 1. One folder at a time from the command line and the MCP server. Python can review several projects in one process.
 2. Rooms are matched by number. A renumbering scheme like 2C01 → SC01 is reported as missing plus extra; it took
-   Claude's judgement to see the pattern.
+   the agent's judgement to see the pattern.
 3. Hollow-pass detection is a few heuristics: the property's own name as value, common placeholders, one value for
    every element (10 or more), empty classification codes.
 4. The location is read from `IfcSite` only. `IfcMapConversion` (IFC4 and later) isn't read yet.

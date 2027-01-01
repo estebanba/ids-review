@@ -1,10 +1,10 @@
-"""The MCP server: Claude's tools for reviewing the models.
+"""The MCP server: the agent's tools for reviewing the models, with any model and any harness that speaks MCP.
 
 The tools are in `tools`; this server registers each of them for one project (the default one: the models folder,
 or IDS_REVIEW_HOME; or the folder given on the command line). Models are opened once and kept open in this process. The deterministic checks live in
-`checks` and `federation`; Claude's judgement is written back with `record_issue` and shown by `build_report`.
+`checks` and `federation`; the agent's judgement is written back with `record_issue` and shown by `build_report`.
 
-    uv run ids-review-mcp [folder]        # stdio, for Claude Code / Claude Desktop
+    uv run ids-review-mcp [folder]        # stdio; the harness starts it
 """
 
 from __future__ import annotations
@@ -50,7 +50,7 @@ def server(project: Callable[[], Project] = default) -> MCPServer:
 def main() -> None:
     from .cli import parser, project_of
 
-    p = project_of(parser("ids-review-mcp", "The MCP server for one set of IFC models: Claude's tools for reviewing them.").parse_args())
+    p = project_of(parser("ids-review-mcp", "The MCP server for one set of IFC models: an agent's tools for reviewing them.").parse_args())
     server(lambda: p).run("stdio")
 
 

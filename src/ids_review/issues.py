@@ -1,6 +1,6 @@
 """The issue list: the reviewer's judgement, one issue per thing a consultant has to fix or decide.
 
-The checks produce evidence; issues are written by the reviewer (Claude through the MCP server, or a person). Where
+The checks produce evidence; issues are written by the reviewer (an agent through the MCP server, or a person). Where
 they are kept is the project's `IssueStore`: by default `out/issues.json` (`JsonIssues`); an app can keep them in
 memory (`MemoryIssues`) or give its own store (any object with `load`, `add`, `remove` and `clear`).
 """

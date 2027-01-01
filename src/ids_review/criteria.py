@@ -3,7 +3,7 @@
 Three kinds, kept apart because they are different things:
 - `specifications`: what the IDS requires, read from the file (no model needed).
 - `CHECKS`: deterministic checks beyond the IDS: how good its passes are, and what no IDS can ask (several files). Like the IDS, they produce evidence, not judgement.
-- `METHOD`: how the reviewer (Claude, or a person) turns the evidence into issues. This is judgement, and the MCP
+- `METHOD`: how the reviewer (an agent, or a person) turns the evidence into issues. This is judgement, and the MCP
   server's instructions are written from it, so what an app shows and what the agent is told are the same text.
 """
 

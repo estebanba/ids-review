@@ -28,7 +28,7 @@ carries those two hints. A new session, with only the 16 recorded issues, was as
 
 ## 31 Dec 2026: from findings to rules
 
-On the Clinic, by script (no Claude): three findings written as rules with `propose_rule`, accepted with
+On the Clinic, by script (no model): three findings written as rules with `propose_rule`, accepted with
 `ids-review-rules`, and the same models checked again with the IDS that came out.
 
 | Rule | Would have failed | In round two |
@@ -40,7 +40,7 @@ On the Clinic, by script (no Claude): three findings written as rules with `prop
 - Round one: 12,206 checks, 563 failed, 6 hollow passes. Round two: 15,220 checks, 2,432 failed, 3 hollow passes: the
   three left are yes/no flags with the same value everywhere, which no rule can judge.
 - The new file is valid IDS, and the original specifications in it are unchanged (test).
-- Claude proposing the rules itself: see 1 Jan 2027.
+- An agent proposing the rules itself: see 1 Jan 2027.
 
 ## 31 Dec 2026: other people's IDS files
 
@@ -76,7 +76,7 @@ Tried with small IFC4 models and IDS files, because the README said IDS only che
 - Classification codes are read in IFC2X3, IFC4 and IFC4X3 (tests with small models). Before, IFC4 stopped the review.
 - An empty folder, a broken IFC, a broken or missing IDS and an unknown reference each give a sentence, not an error trace.
 - Installed with `uvx` from a copy of the repository, as a stranger would: the report on a folder and from inside it,
-  and the server for another folder. What a tool refuses now reaches Claude with its reason; until today the MCP SDK
+  and the server for another folder. What a tool refuses now reaches the agent with its reason; until today the MCP SDK
   replaced it with "Error executing tool".
 - The report makes no web requests: the Archivo font is inside the file (about 120 kB).
 

@@ -3,7 +3,7 @@
 An IDS checks what it was written to check. It can ask for a list of values, a pattern or a range, but a rule that only
 asks for a value also passes the parameter's name exported as its value, and a listed value can still be a default left
 on every element. `hollow_passes` profiles the values of every requirement that passed and says what the rule accepts,
-so a reviewer (Claude, or a person) can judge whether the pass means anything, or whether the rule is too loose.
+so a reviewer (an agent, or a person) can judge whether the pass means anything, or whether the rule is too loose.
 """
 
 from __future__ import annotations
