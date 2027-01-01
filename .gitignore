@@ -4,3 +4,6 @@ out/
 __pycache__/
 *.pyc
 .DS_Store
+# working notes, kept on the author's machine
+CLAUDE.md
+docs/HANDOFF.md

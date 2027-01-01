@@ -193,8 +193,7 @@ report.write(r, p, title="Release 2", issues=lambda i: i["severity"] != "minor")
 
 **Viewer links.** Set `IDS_REVIEW_VIEWER` to a viewer's address for the project, and the report links each
 issue's elements to it: `IDS_REVIEW_VIEWER=http://127.0.0.1:5430/#/clinic uv run ids-review`. The viewer gets
-`?model=<file>&select=<GlobalId>,...`; design-build-lab's workbench takes that (it opens this repo's `models/` from
-an allow-list on its side).
+`?model=<file>&select=<GlobalId>,...`, so any viewer that reads such an address will do.
 
 ## Repository
 
@@ -216,7 +215,7 @@ an allow-list on its side).
 | `scripts/clean_run.py` | Makes a recorded Claude Code run fit to publish: tool calls, results, text and totals only |
 | `tests/` | `uv run pytest`: any folder, IFC version or missing IDS (small models made in the test); two projects in one process (needs the sample) |
 | `docs/CHECKS.md` | What was checked, how and when |
-| `docs/DECISIONS.md`, `docs/HANDOFF.md` | Why it is built this way; where it stands and how to continue |
+| `docs/DECISIONS.md` | Why it is built this way |
 | `docs/LIVE_RUN_2026-12-19.md` | The first unattended review in Claude Code, compared with the scripted one |
 | `docs/live-run-2026-12-19.jsonl` | That review's recording, cleaned; IfcClerk's sample replays it |
 
