@@ -2,6 +2,21 @@
 
 What was checked, how and when.
 
+## 1 Jan 2027: real IDS files and real models
+
+Files found outside the test cases, run with a script through the whole review: 17 pairs of an IDS and a model from 7
+public repositories, and 22 IDS files (buildingSMART Portugal, Vienna's OIB guidelines, two Dutch sets, KTH, others) on the
+Clinic and on a second building with four models (Digital Hub).
+
+- 56 of the 61 combinations run. The other 5 are refused with a reason: their 3 IDS files are not valid IDS 1.0.
+- Every specification IfcTester fails is shown, or met by another model of the same building.
+- Housing sample (buildingSMART Spain's IDS, AMB's model): the failing elements of all 13 specifications are the same 1,901 as in the
+  report IFC Lite made, which is published with the files. ids-review counts 1,903, with the two things no model has.
+- Geotechnical pair: the clean model passes, the one named "with errors" fails, as its authors intended.
+- The other counts were not checked independently.
+- Found and fixed: a model in feet or inches stopped the review (a unit without a prefix), and `run_ids` answered with up to
+  68,000 characters on long IDS files, `ids_failures` with up to 30,000. Now all stay under 20,000.
+
 ## 1 Jan 2027: buildingSMART's IDS test cases
 
 `scripts/check_testcases.py`: the 334 pairs of IDS and IFC in `buildingSMART/IDS` (Tests, commit 600ff43), each through the

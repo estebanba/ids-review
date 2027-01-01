@@ -134,6 +134,19 @@ uv run ids-review
 
 A harness that reads `.mcp.json` (Claude Code does) finds the server in this folder.
 
+**A second sample, with an IDS we didn't write:** a housing project by the Àrea Metropolitana de Barcelona, and the IDS
+buildingSMART Spain publishes for its delivery manual.
+
+```sh
+uv run python scripts/fetch_models.py housing   # one model and its IDS, 43 MB, into samples/housing/
+uv run ids-review samples/housing
+```
+
+15,008 checks, 1,903 failed. All 1,220 walls pass "has a load-bearing value", and every value is False. Two things the IDS
+requires are not in the model at all: walls with a thermal transmittance, and flow segments. The repository the files
+come from includes a report by another program ([IFC Lite](https://ifclite.dev)): the 1,901 failing elements are the same
+in both.
+
 ## How it works
 
 ```
@@ -149,8 +162,8 @@ models/*.ifc ──▶ checks.py      IDS via IfcTester; the values behind each 
 ```
 
 - **Tools return evidence, not models.** Every tool returns a summary, or a filtered and paged list with counts.
-  No tool returns geometry or dumps a model. The largest answer is about 4,000 characters (`scripts/smoke_mcp.py`
-  enforces a 20,000-character ceiling).
+  No tool returns geometry or dumps a model. On the clinic the largest answer is about 4,000 characters; with a long
+  IDS, `run_ids` and `ids_failures` shorten theirs to stay under 20,000 and say what was left out.
 - **Each model is opened once per process and kept open.** IfcTester's results point into the open file.
 - **A project is one set of models and one IDS** (`models.Project`): the model files, the IDS, the output folder,
   the reference discipline, a name and an issue store. Every check and tool takes one; left out, they use the
@@ -219,7 +232,7 @@ issue's elements to it: `IDS_REVIEW_VIEWER=http://127.0.0.1:5430/#/clinic uv run
 | `src/ids_review/server.py` | The MCP server (MCP Python SDK 2.x, `MCPServer`): registers the tools for one project |
 | `src/ids_review/cli.py` | `ids-review [folder]`: checks and report without a model |
 | `scripts/build_ids.py` | Generates `ids/clinic.ids` with IfcTester (IDS 1.0, IFC2X3) |
-| `scripts/fetch_models.py` | Downloads the sample models |
+| `scripts/fetch_models.py` | Downloads the sample models: the clinic, or `housing` |
 | `scripts/smoke_mcp.py` | Protocol-level smoke test |
 | `scripts/clean_run.py` | Makes a recorded Claude Code run fit to publish: tool calls, results, text and totals only |
 | `scripts/check_testcases.py` | Runs buildingSMART's 334 IDS test cases through the review and compares the answers with the expected ones |
@@ -253,6 +266,10 @@ issue's elements to it: `IDS_REVIEW_VIEWER=http://127.0.0.1:5430/#/clinic uv run
 Medical-Dental Clinic: BSI (2020) "Medical-Dental Test Files," buildingSMART International,
 https://github.com/buildingsmart-community/Community-Sample-Test-Files. Licence: CC BY 4.0. The files are used
 unchanged and are not part of this repository. The IDS (`ids/clinic.ids`) was written for this sample.
+
+Housing: https://github.com/buildingSMARTSpain/ids-mei-edificacion. The IDS is by buildingSMART Spain, CC BY 4.0. The model is
+by the Àrea Metropolitana de Barcelona (AMB), CC BY-ND 4.0: it may be used and shared, but not published in a changed
+version. Both are downloaded unchanged and are not part of this repository.
 
 ## Licence
 

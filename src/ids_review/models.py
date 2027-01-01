@@ -189,7 +189,7 @@ def length_unit(model: ifcopenshell.file) -> str:
     if not projects or not projects[0].UnitsInContext:
         return "unknown"
     u = ifcopenshell.util.unit.get_project_unit(model, "LENGTHUNIT")
-    return f"{(u.Prefix or '').lower()}{u.Name.lower()}" if u else "unknown"
+    return f"{(getattr(u, 'Prefix', None) or '').lower()}{(u.Name or 'unknown').lower()}" if u else "unknown"  # no prefix: a foot, an inch
 
 
 def summary(discipline: str, top: int = 8, project: Project | None = None) -> dict:

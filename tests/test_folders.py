@@ -4,6 +4,7 @@ tests need no download."""
 from __future__ import annotations
 
 import asyncio
+import json
 import sys
 
 import ifcopenshell
@@ -226,3 +227,51 @@ def test_a_model_without_a_project_or_units(tmp_path):
     p = Project.from_folder(tmp_path)
     r = review.run(p)
     assert r["models"][0]["length_unit"] == "unknown" and "unknown" in report.render(r, p)
+
+
+def test_a_model_in_feet(tmp_path):
+    f = ifcopenshell.file(schema="IFC4")
+    metre = f.create_entity("IfcSIUnit", UnitType="LENGTHUNIT", Name="METRE")
+    foot = f.create_entity(
+        "IfcConversionBasedUnit",
+        Dimensions=f.create_entity("IfcDimensionalExponents", 1, 0, 0, 0, 0, 0, 0),
+        UnitType="LENGTHUNIT",
+        Name="FOOT",
+        ConversionFactor=f.create_entity("IfcMeasureWithUnit", ValueComponent=f.create_entity("IfcLengthMeasure", 0.3048), UnitComponent=metre),
+    )
+    f.create_entity("IfcProject", GlobalId=ifcopenshell.guid.new(), UnitsInContext=f.create_entity("IfcUnitAssignment", Units=[foot]))
+    f.create_entity("IfcBuildingStorey", GlobalId=ifcopenshell.guid.new(), Name="Level 1", Elevation=10.0)
+    f.write(str(tmp_path / "T-Hvac.ifc"))
+    model(tmp_path / "T-Architecture.ifc", storey=None)
+    r = review.run(Project.from_folder(tmp_path))
+    assert r["georeference"]["models"]["Hvac"]["length_unit"] == "foot"
+    assert "unit is foot, reference is metre" in r["georeference"]["models"]["Hvac"]["flags"]
+    assert r["storeys"]["levels"][0]["elevation_m"] == 3.048
+
+
+@pytest.mark.parametrize("specs, says", [(5, "one example"), (25, "only the requirements that failed"), (150, "counts only")])
+def test_a_long_ids_gets_an_answer_an_agent_can_read(tmp_path, specs, says):
+    f = ifcopenshell.open(str(model(tmp_path / "house.ifc")))
+    for i in range(300):
+        f.create_entity("IfcDoor", GlobalId=ifcopenshell.guid.new(), Name=f"A door with a rather long name, number {i}")
+    f.write(str(tmp_path / "house.ifc"))
+    doc = ids.Ids(title="Long")
+    for i in range(specs):
+        s = ids.Specification(name=f"Doors, part {i}", ifcVersion=["IFC4"], description="Why this is asked. " * 10)
+        s.applicability.append(ids.Entity(name="IFCDOOR"))
+        s.requirements += [ids.Property(propertySet="Custom", baseName=f"Property{n}", dataType="IFCLABEL") for n in range(4)]
+        doc.specifications.append(s)
+    doc.to_xml(str(tmp_path / "r.ids"))
+    p = Project.from_folder(tmp_path)
+    s = server(lambda: p)
+    text = lambda name, **a: "".join(c.text for c in asyncio.run(s.call_tool(name, a)).content)  # noqa: E731
+    answer = text("run_ids", discipline="house")
+    assert len(answer) <= 20_000 and says in answer and f'"failed": {300 * specs}' in answer
+    seen, offset = set(), 0
+    while offset < 1200:  # the pages join up, whatever fits in each
+        page = text("ids_failures", discipline="house", specification="Doors, part 0", limit=100, offset=offset)
+        items = json.loads(page)["items"]
+        assert len(page) <= 20_000 and items
+        seen |= {(i["global_id"], i["requirement"]) for i in items}
+        offset += len(items)
+    assert len(seen) == 1200

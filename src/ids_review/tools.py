@@ -7,17 +7,23 @@ returns evidence, never geometry or a model dump: summaries first, then filtered
 
 from __future__ import annotations
 
+import json
 from collections.abc import Callable
 
 from . import checks, federation, issues, report, review, rules
 from .models import Project, _p, disciplines, summary
 
 TOOLS: dict[str, Callable] = {}
+ANSWER = 18_000  # characters an answer may take, as the MCP server writes it: an agent can't use a longer one
 
 
 def tool(f: Callable) -> Callable:
     TOOLS[f.__name__] = f
     return f
+
+
+def _fits(answer: dict) -> bool:
+    return len(json.dumps(answer, indent=2, ensure_ascii=False, default=str)) <= ANSWER
 
 
 @tool
@@ -31,25 +37,49 @@ def list_models(*, project: Project | None = None) -> list[dict]:
 def run_ids(discipline: str, *, project: Project | None = None) -> dict:
     """Validate one model against the IDS. Per specification: elements checked, passed, failed, a few failing examples.
     `required_but_missing` appears when the IDS requires something to exist that no model of the delivery has: a failure
-    without elements, the same in every model's answer."""
+    without elements, the same in every model's answer. With a long IDS the answer is shortened, and `note` says how."""
     if _p(project).ids_file is None:
         return {"discipline": discipline, "skipped": checks.NO_IDS}
     rows = checks.ids_summary(discipline, project=project)
-    return {
+    answer = {
         "discipline": discipline,
         "checked": sum(r["applicable"] for r in rows),
         "failed": sum(r["failed"] for r in rows),
         "specifications": rows,
         **({"required_but_missing": gone} if (gone := checks.ids_missing(project)) else {}),
     }
+    if _fits(answer):
+        return answer
+    more = "ids_failures lists a specification's failing elements."
+    for samples in (1, 0):
+        for r in rows:
+            for q in r["requirements"]:
+                q["samples"] = q["samples"][:samples]
+        answer["note"] = f"Shortened: {'one example' if samples else 'no examples'} per requirement. {more}"
+        if _fits(answer):
+            return answer
+    for r in rows:  # what failed stays; what passed is a count
+        r["requirements"] = [{"requirement": q["requirement"], "failed": q["failed"]} for q in r["requirements"] if q["failed"]]
+        r["description"] = (r["description"] or "")[:100]
+    answer["note"] = f"Shortened: only the requirements that failed, without examples. {more}"
+    if not _fits(answer):
+        answer["specifications"] = [{k: r[k] for k in ("specification", "applicable", "failed")} for r in rows]
+        answer["note"] = f"Shortened: counts only. {more}"
+    return answer
 
 
 @tool
 def ids_failures(
     discipline: str, specification: str, limit: int = 20, offset: int = 0, *, project: Project | None = None
 ) -> dict:
-    """The failing elements of one specification in one model, a page at a time (GlobalId, class, name, reason)."""
-    return checks.ids_failures(discipline, specification, min(limit, 100), offset, project=project)
+    """The failing elements of one specification in one model, a page at a time (GlobalId, class, name, reason).
+    A page too long to answer is cut, and `note` gives the offset to go on from."""
+    page = checks.ids_failures(discipline, specification, min(limit, 100), offset, project=project)
+    asked = len(page["items"])
+    while len(page["items"]) > 1 and not _fits(page):
+        page["items"] = page["items"][: len(page["items"]) * 3 // 4]
+        page["note"] = f"{len(page['items'])} of the {asked} asked for fit in one answer; go on with offset={offset + len(page['items'])}."
+    return page
 
 
 @tool
