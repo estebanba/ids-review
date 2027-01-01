@@ -1,6 +1,7 @@
 """Command line: run the deterministic review and write the report (no Claude needed).
 
     ids-review [folder]        # <folder>/out/review.json and report.html (with any issues already recorded)
+    ids-review-rules [folder]  # the rules Claude proposed for the next IDS: accept, change or reject them
 """
 
 from __future__ import annotations
@@ -10,7 +11,7 @@ import sys
 import time
 from pathlib import Path
 
-from . import report, review
+from . import report, review, rules
 from .models import Project, ProjectError, default
 
 FOLDER = """The folder holds the IFC files of one building, one per discipline, either directly or in models/.
@@ -62,3 +63,45 @@ def main() -> None:
         f"{tot['georeference_flags']} georeference flags, {tot['space_differences']} room differences "
         f"in {time.time() - t:.1f}s"
     )
+
+
+def rules_main() -> None:
+    a = parser("ids-review-rules", "The rules proposed for the next IDS. Accepted ones are written into a new IDS file in the output folder.")
+    a.add_argument("--accept", type=int, nargs="+", metavar="ID", default=[])
+    a.add_argument("--reject", type=int, nargs="+", metavar="ID", default=[])
+    a.add_argument("--values", nargs="+", metavar=("ID", "VALUE"), help="replace a rule's allowed values and try it again")
+    a.add_argument("--pattern", nargs=2, metavar=("ID", "PATTERN"), help="replace them by a pattern and try it again")
+    a = a.parse_args()
+    try:
+        p = project_of(a).ready()
+        if both := set(a.accept) & set(a.reject):
+            sys.exit(f"Both accepted and rejected: {', '.join(map(str, sorted(both)))}")
+        for given in (a.values, a.pattern):
+            if given and not given[0].isdigit():
+                sys.exit(f"{given[0]!r} is not a rule's number")
+        if a.values:
+            if len(a.values) < 2:
+                sys.exit("--values needs the rule's number and at least one value")
+            rules.change(int(a.values[0]), values=a.values[1:], project=p)
+        if a.pattern:
+            rules.change(int(a.pattern[0]), pattern=a.pattern[1], project=p)
+        rules.decide(a.accept, "accepted", p)
+        rules.decide(a.reject, "rejected", p)
+        shown = [rules.summary(r) for r in rules.load(p)]
+        f = rules.write(p) if shown else None
+    except ValueError as x:
+        sys.exit(str(x))
+    if not shown:
+        print("No rules proposed yet. Ask Claude, after a review: “Turn what you found into rules for the next IDS.”")
+        return
+    for r in shown:
+        t = r["result"]
+        print(f"{r['id']:>3}  {r['status']:9} {r['name']}")
+        print(f"     {r['applies_to']}, {r['requirement']}: {r['accepts']}")
+        print(f"     values: {r['source']}" + (f"; in no model yet: {', '.join(t['values_in_no_model'][:12])}" if t.get("values_in_no_model") else ""))
+        n = t.get("finding")
+        print(f"     would have failed {t['failed']:,} of {t['checked']:,}" + (f"; {n['caught']:,} of the finding's {n['elements']:,} elements, {n['also_fails']:,} others" if n else ""))
+    if f:
+        print(f"\nnext IDS  {f}\nCheck the next delivery with: ids-review <folder> --ids {f}")
+    else:
+        print("\nNone accepted yet: ids-review-rules <folder> --accept ID")

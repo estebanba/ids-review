@@ -55,8 +55,25 @@ Then start `claude` and ask:
 
 > Can these models be federated? Review them and record what each consultant has to fix.
 
-Claude reads the results through 13 tools, records the issues, and writes them into the same report. What the tools
+Claude reads the results through 15 tools, records the issues, and writes them into the same report. What the tools
 return (names, counts, property values, GlobalIds) goes to Claude; the IFC files stay on your computer.
+
+**Turn what it found into rules.** After a review, ask:
+
+> Turn what you found into rules for the next IDS.
+
+Claude proposes rules (a list of values or a pattern for a property, an attribute or a classification), and each is
+tried on your models at once: what it would have failed, and whether that is what the finding was about. You decide:
+
+```sh
+uvx --from git+https://github.com/estebanba/ids-review ids-review-rules my-building                  # what is proposed
+uvx --from git+https://github.com/estebanba/ids-review ids-review-rules my-building --accept 1 3     # writes out/requirements-r2.ids
+uvx --from git+https://github.com/estebanba/ids-review ids-review-rules my-building --values 1 F30 F90   # other values, tried again
+```
+
+Your IDS isn't changed: the new file holds its specifications as they are, plus the accepted rules, each with the
+finding it came from. Allowed values that no model uses yet are listed, because nobody has confirmed them. Check the
+next delivery with `--ids`.
 
 **With Claude Desktop,** add to `claude_desktop_config.json`:
 
@@ -147,6 +164,7 @@ models/*.ifc ──▶ checks.py      IDS via IfcTester; the values behind each 
 | `compare_georeference` | Unit, site latitude/longitude, distance from the reference site, site origin, true north |
 | `compare_spaces` | Rooms matched to the reference by number, each difference classified (renamed, renumbered, missing, extra, spelling, punctuation) |
 | `record_issue`, `list_issues`, `remove_issue`, `clear_issues` | The issue list. `record_issue` takes element selectors (below) |
+| `propose_rule`, `list_rules` | A rule for the next IDS, tried on the models: what it would have failed, compared with the finding. Accepting it is the person's command, not a tool |
 | `build_report` | Runs all checks and writes `out/report.html` with the issues |
 
 The server's instructions give Claude the review order: IDS, then hollow passes, then cross-model checks, then
@@ -188,7 +206,8 @@ an allow-list on its side).
 | `src/ids_review/criteria.py` | What a review checks: the IDS as written, the checks beyond it, the method the server's instructions are written from |
 | `src/ids_review/issues.py` | Recording issues (checked, with length limits) and the stores: `out/issues.json` by default, or in memory |
 | `src/ids_review/review.py`, `report.py` | The whole review as JSON, and as the HTML page |
-| `src/ids_review/tools.py` | The 13 tools as plain functions, each taking a project |
+| `src/ids_review/rules.py` | From a finding to an IDS rule: propose, try, accept, write the next IDS |
+| `src/ids_review/tools.py` | The 15 tools as plain functions, each taking a project |
 | `src/ids_review/server.py` | The MCP server (MCP Python SDK 2.x, `MCPServer`): registers the tools for one project |
 | `src/ids_review/cli.py` | `ids-review [folder]`: checks and report without Claude |
 | `scripts/build_ids.py` | Generates `ids/clinic.ids` with IfcTester (IDS 1.0, IFC2X3) |
@@ -212,7 +231,9 @@ an allow-list on its side).
 5. An IDS written for another IFC version still runs, with a note in the report.
 6. No geometry: no clashes, no overlaps, no 3D view.
 7. Issues live in a JSON file. There is no BCF export.
-8. Larger projects are untested: the sample's models are about 120 MB together.
+8. Proposed rules cover lists of values and patterns. No ranges and no conditions ("external walls only") yet, and
+   nothing can turn a level missing from a model into an IDS rule.
+9. Larger projects are untested: the sample's models are about 120 MB together.
 
 ## Sample data
 

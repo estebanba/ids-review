@@ -68,3 +68,7 @@ Confirmed decisions, with the reason. Date and who decided in brackets.
 19. **A hollow pass is about the rule as much as the value** (31 Dec 2026, Esteban). IDS can require lists, patterns,
     ranges and simple conditions, so the texts no longer say it only checks that a value exists. Each hollow pass
     shows what its rule accepts, so the reviewer can say how to tighten it, or that no rule would help.
+20. **Findings become IDS rules** (31 Dec 2026, Esteban's idea). Claude proposes, the tool tries the rule on the models, a
+    person accepts. Accepting is a command, not a tool of the agent. The IDS that was used is never changed, because it
+    usually belongs to the client: the result is a new file to propose to its owner. Rules are proposed on request, after
+    the review, so a review costs what it did before.

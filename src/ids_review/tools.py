@@ -9,7 +9,7 @@ from __future__ import annotations
 
 from collections.abc import Callable
 
-from . import checks, federation, issues, report, review
+from . import checks, federation, issues, report, review, rules
 from .models import Project, _p, disciplines, summary
 
 TOOLS: dict[str, Callable] = {}
@@ -130,6 +130,46 @@ def remove_issue(issue_id: int, *, project: Project | None = None) -> bool:
 def clear_issues(*, project: Project | None = None) -> int:
     """Remove every recorded issue (to start a review over). Returns how many were removed."""
     return issues.clear(project)
+
+
+@tool
+def propose_rule(
+    name: str,
+    entity: str,
+    reason: str,
+    source: str,
+    values: list[str] | None = None,
+    pattern: str | None = None,
+    property_set: str | None = None,
+    property: str | None = None,
+    attribute: str | None = None,
+    classification: str | None = None,
+    only_if_present: bool = False,
+    issue_id: int | None = None,
+    *,
+    project: Project | None = None,
+) -> dict:
+    """Propose an IDS rule so the next delivery is checked for a finding without a reviewer. Use it when asked to improve
+    the IDS, after the issues are recorded. The rule is tried on the models at once; a person accepts or rejects it.
+    entity: the class it applies to ("IfcDoor"; subclasses are included). Where it looks, one of: property_set with
+      property; attribute ("Name"); classification (the system's name, "UniFormat").
+    What it accepts, one of: values (a list; for storeys, the reference model's names); pattern (the whole value, as an XML
+      Schema pattern: "[A-Z][0-9]{4,7}"). only_if_present: an element without the value passes.
+    reason: what the rule prevents. source: where the allowed values come from (the reference model, a named standard, or
+      "to be confirmed by ..."). Never invent a list and call it a standard. issue_id: the issue it comes from.
+    Read the result: finding.caught against finding.elements says if it catches what the issue is about, also_fails what
+    else it fails, values_in_no_model the values nobody uses yet. Propose again to replace it. Don't propose a rule for
+    what an IDS can't ask: comparing two files or two elements, a level missing from a model, or whether an allowed
+    value is true."""
+    return rules.summary(
+        rules.propose(name, entity, reason, source, values, pattern, property_set, property, attribute, classification, only_if_present, issue_id, project)
+    )
+
+
+@tool
+def list_rules(*, project: Project | None = None) -> list[dict]:
+    """The rules proposed for the next IDS, with what each would have caught and whether a person accepted it."""
+    return [rules.summary(r) for r in rules.load(project)]
 
 
 @tool

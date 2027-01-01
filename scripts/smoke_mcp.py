@@ -54,6 +54,21 @@ WRITES = [
     ),
     ("record_issue", {"consultant": "x", "title": "bad", "detail": "x", "evidence": "x", "elements": [{"discipline": "Nowhere"}]}, False),
     ("list_issues", {}, True),
+    (
+        "propose_rule",
+        {
+            "name": "Smoke: door ratings from a list",
+            "entity": "IfcDoor",
+            "property_set": "Pset_DoorCommon",
+            "property": "FireRating",
+            "values": ["F30", "F90"],
+            "reason": "test",
+            "source": "test",
+            "issue_id": 1,
+        },
+        True,
+    ),
+    ("list_rules", {}, True),
 ]
 
 
@@ -96,6 +111,8 @@ async def main() -> int:
                         ok = counts == [254, 0]
                     if not should_pass:
                         ok = ok and "Unknown discipline 'Nowhere'" in body  # the agent is told why
+                    if ok and name == "propose_rule":
+                        ok = json.loads(body)["result"]["finding"] == {"elements": 254, "caught": 254, "also_fails": 0}
                     failures += not ok
                     note = "refused as it should be" if not should_pass and result.is_error else body[:70].replace("\n", " ")
                     print(f"{'ok  ' if ok else 'FAIL'} {name:22} {len(body):>7,} chars        {note}")

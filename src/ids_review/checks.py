@@ -41,20 +41,35 @@ def ids_run(discipline: str, project: Project | None = None) -> ids.Ids:
     return p._ids[discipline]
 
 
+def _words(v) -> str:
+    """A name in an IDS: plain text, or a restriction (several classes, a pattern for property sets) in words."""
+    options = getattr(v, "options", None)
+    if options is None:
+        return "" if v is None else str(v)
+    parts = []
+    for key, x in options.items():
+        xs = [str(y) for y in (x if isinstance(x, list) else [x])]
+        if key == "enumeration":
+            parts.append(" or ".join(xs[:6]) + (f" or {len(xs) - 6} more" if len(xs) > 6 else ""))
+        else:
+            parts.append(f"{key} {' and '.join(xs)}")
+    return ", ".join(parts)
+
+
 def facet_label(facet) -> str:
     name = type(facet).__name__
     if name == "Property":
-        return f"{facet.propertySet}.{facet.baseName}"
+        return f"{_words(facet.propertySet)}.{_words(facet.baseName)}"
     if name == "Attribute":
-        return f"attribute {facet.name}"
+        return f"attribute {_words(facet.name)}"
     if name == "Classification":
-        return f"classification {facet.system or ''}".strip()
+        return f"classification {_words(facet.system)}".strip()
     if name == "PartOf":
-        return f"part of {facet.name}"
+        return f"part of {_words(facet.name)}"
     if name == "Material":
         return "material"
     if name == "Entity":
-        return facet.name
+        return _words(facet.name)
     return name
 
 
@@ -235,14 +250,23 @@ def value_profile(discipline: str, entity: str, pset: str, prop: str, limit: int
 
 def hollow_passes(discipline: str, project: Project | None = None) -> list[dict]:
     """Requirements that passed IDS whose values look empty, placeholder or suspiciously uniform, each with what the
-    rule accepts. A rule that accepts exactly one value is left out: that value everywhere is what it asked for."""
+    rule accepts. A rule that accepts exactly one value is left out: that value everywhere is what it asked for.
+    So is one whose elements a stricter rule of the same IDS checks too: that rule says what is wrong with them."""
     found = []
     if _p(project).ids_file is None:
         return found
-    for spec in ids_run(discipline, project).specifications:
+    specs = ids_run(discipline, project).specifications
+    strict: dict[str, set] = {}  # requirement -> the elements a rule with a list, a pattern or a range looks at
+    for spec in specs:
+        for r in spec.requirements:
+            if accepts(r) != "any value":
+                strict.setdefault(facet_label(r), set()).update(spec.applicable_entities)
+    for spec in specs:
         for r in spec.requirements:
             passed = list(r.passed_entities)
             if not passed:
+                continue
+            if accepts(r) == "any value" and strict.get(facet_label(r), set()).issuperset(passed):
                 continue
             if _single(r) is not None:
                 continue

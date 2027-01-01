@@ -2,6 +2,28 @@
 
 What was checked, how and when.
 
+## 31 Dec 2026: from findings to rules
+
+On the Clinic, by script (no Claude): three findings written as rules with `propose_rule`, accepted with
+`ids-review-rules`, and the same models checked again with the IDS that came out.
+
+| Rule | Would have failed | In round two |
+|---|---|---|
+| Door ratings from a list | 254 of 254 doors | failed by the IDS |
+| Storey names of the Architectural model | 5 of 18 storeys (HVAC 1, Plumbing 2, Electrical 2) | failed by the IDS |
+| Terminals have a UniFormat code | 1,610 of 2,742: Architectural 102, Plumbing 119, Electrical 1,389 | failed by the IDS |
+
+- Round one: 12,206 checks, 563 failed, 6 hollow passes. Round two: 15,220 checks, 2,432 failed, 3 hollow passes: the
+  three left are yes/no flags with the same value everywhere, which no rule can judge.
+- The new file is valid IDS, and the original specifications in it are unchanged (test).
+- Not checked yet: Claude proposing the rules itself, in a live review.
+
+## 31 Dec 2026: other people's IDS files
+
+- buildingSMART's 12 example IDS files (`buildingSMART/IDS`, Documentation/Examples), each run on the Clinic's HVAC model
+  and on the IFC4 Simple-Scene: all run to a report, no errors. This checks that they are read, not that every result is right.
+- Before, an IDS that names several classes in one rule stopped the review.
+
 ## 31 Dec 2026: models without storeys
 
 - A model without any storeys no longer counts as missing every level; the report says "no storeys". The Simple-Scene

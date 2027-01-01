@@ -75,7 +75,7 @@ def test_server_serves_one_project_and_hides_the_argument(two):
     a, _ = two
     s = server(lambda: a)
     listed = asyncio.run(s.list_tools())
-    assert len(listed) == len(tools.TOOLS) == 13
+    assert len(listed) == len(tools.TOOLS) == 15
     assert all("project" not in t.input_schema["properties"] for t in listed)
     result = asyncio.run(s.call_tool("list_models", {}))
     assert "Structural" in str(result) and "HVAC" not in str(result)

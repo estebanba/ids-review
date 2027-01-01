@@ -20,6 +20,7 @@ from html import escape
 from importlib.resources import files
 from urllib.parse import quote
 
+from . import rules
 from .federation import KINDS
 from .models import IDS_FILE, Project, _p
 
@@ -187,6 +188,30 @@ def issues_section(items: list[dict], p: Project | None = None, viewer: str | No
         out.append("</div>")
     legend = "<div class='legend'><span><span class='sev blocker' style='display:inline-block'></span> blocks federation</span><span><span class='sev major' style='display:inline-block'></span> fix before the next exchange</span><span><span class='sev minor' style='display:inline-block'></span> clean up</span></div>"
     return "".join(out) + legend
+
+
+def rules_section(p: Project) -> str:
+    """The rules proposed for the next IDS and what each would have caught; nothing if there are none."""
+    rows = []
+    for r in map(rules.summary, rules.load(p)):
+        t = r["result"]
+        per = ", ".join(f"{e(m['discipline'])} {num(m['failed'])} of {num(m['checked'])}" for m in t["models"] if m["failed"]) or "nothing"
+        f = t.get("finding")
+        match = f"<br><span class='muted'>{num(f['caught'])} of the finding's {num(f['elements'])} elements" + (f", and {num(f['also_fails'])} more" if f["also_fails"] else "") + "</span>" if f else ""
+        unused = t.get("values_in_no_model")
+        confirm = f"<br><span class='muted'>In no model yet, to be confirmed: {e(', '.join(unused[:12]))}</span>" if unused else ""
+        origin = f"<br><span class='muted'>From: {e(r['finding'])}</span>" if r["finding"] else ""
+        rows.append(
+            f"<tr><td><b>{e(r['name'])}</b>{origin}</td><td>{e(r['applies_to'])}, {e(r['requirement'])}: {e(r['accepts'])}"
+            f"<br><span class='muted'>Values: {e(r['source'])}</span>{confirm}</td><td>{per}{match}</td><td>{e(r['status'])}</td></tr>"
+        )
+    if not rows:
+        return ""
+    return (
+        "<h2>Rules for the next IDS</h2><p class='sub'>Findings an IDS can check by itself from the next delivery on, each tried on these "
+        "models. A person accepts them; the IDS's owner decides whether they become requirements.</p>"
+        "<div class=scroll><table><tr><th>Rule</th><th>Accepts</th><th>Would have failed</th><th>Status</th></tr>" + "".join(rows) + "</table></div>"
+    )
 
 
 def ids_matrix(review: dict) -> str:
@@ -369,6 +394,7 @@ def render(
 <p class="sub">An IDS checks what it was written to check: a loose rule lets meaningless values through. These requirements passed; their values don't hold up, or need a second look.</p>
 {hollow_section(review)}
 
+{rules_section(p)}
 <h2>Do the models describe the same building?</h2>
 <p class="sub">Questions across files, which an IDS can't ask: the same levels under the same names, the same units, the same place.</p>
 <h3>Storeys</h3>
