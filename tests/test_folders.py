@@ -174,3 +174,55 @@ def test_a_hollow_pass_says_what_its_rule_accepts(tmp_path, value, rule, hollow)
     assert [h["accepts"] for h in found] == ([rule] if hollow else [])
     if hollow:
         assert "The rule accepts" in report.render(review.run(p), p)
+
+
+def usage_ids(path, **rules):
+    """An IDS with one specification per class: required (at least one), prohibited (none) or optional."""
+    doc = ids.Ids(title="Usage")
+    for cls, usage in rules.items():
+        s = ids.Specification(name=f"{cls} {usage}", ifcVersion=["IFC4"])
+        s.applicability.append(ids.Entity(name=cls.upper()))
+        if usage != "prohibited":
+            s.requirements.append(ids.Attribute(name="Name"))
+        s.set_usage(usage)
+        doc.specifications.append(s)
+    doc.to_xml(str(path))
+
+
+def test_what_the_ids_requires_to_exist_fails_only_when_no_model_has_it(tmp_path):
+    model(tmp_path / "T-Architecture.ifc", code="A")  # the one door
+    model(tmp_path / "T-Hvac.ifc")
+    usage_ids(tmp_path / "r.ids", IfcDoor="required", IfcStair="required", IfcRamp="optional")
+    p = Project.from_folder(tmp_path)
+    r = review.run(p)
+    assert [m["specification"] for m in r["ids_missing"]] == ["IfcStair required"]  # not the doors: Hvac needs none
+    assert (r["totals"]["ids_checked"], r["totals"]["ids_failed"]) == (2, 1)
+    page = report.render(r, p)
+    assert "in no model" in page and "IFCSTAIR" in page and "IfcRamp" not in page and "50.0% of 2 checks" in page
+    for d in p.disciplines():
+        assert [m["applies_to"] for m in tools.run_ids(d, project=p)["required_but_missing"]] == ["IFCSTAIR"]
+    assert "no model has any" in tools.ids_failures("Hvac", "IfcStair required", project=p)["note"]
+    assert "note" not in tools.ids_failures("Hvac", "IfcDoor required", project=p)
+
+
+def test_what_the_ids_prohibits_fails_where_it_is_found(tmp_path):
+    model(tmp_path / "house.ifc", code="A")
+    usage_ids(tmp_path / "r.ids", IfcDoor="prohibited", IfcStair="prohibited")
+    p = Project.from_folder(tmp_path)
+    r = review.run(p)
+    assert (r["totals"]["ids_checked"], r["totals"]["ids_failed"]) == (1, 1) and "ids_missing" not in r
+    assert "1 not allowed" in report.render(r, p)
+    row = tools.run_ids("house", project=p)["specifications"][0]
+    assert row["failed"] == 1 and row["requirements"][0]["samples"][0]["class"] == "IfcDoor"
+    failing = tools.ids_failures("house", "IfcDoor prohibited", project=p)
+    issue = tools.record_issue("Architect", "A door", "d", "e", elements=[{"discipline": "house", "specification": "IfcDoor prohibited", "which": "failed"}], project=p)
+    assert failing["total"] == 1 and failing["items"][0]["name"] == "D" and issue["elements"][0]["count"] == 1
+
+
+def test_a_model_without_a_project_or_units(tmp_path):
+    f = ifcopenshell.file(schema="IFC4")
+    f.create_entity("IfcWall", GlobalId=ifcopenshell.guid.new(), Name="W")
+    f.write(str(tmp_path / "bare.ifc"))
+    p = Project.from_folder(tmp_path)
+    r = review.run(p)
+    assert r["models"][0]["length_unit"] == "unknown" and "unknown" in report.render(r, p)

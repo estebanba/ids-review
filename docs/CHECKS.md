@@ -2,6 +2,19 @@
 
 What was checked, how and when.
 
+## 1 Jan 2027: buildingSMART's IDS test cases
+
+`scripts/check_testcases.py`: the 334 pairs of IDS and IFC in `buildingSMART/IDS` (Tests, commit 600ff43), each through the
+whole review, the answer compared with the expected one.
+
+- 312 as expected. The other 22 are IfcTester 0.9.0's answers, listed in the script: 19 of the 307 pass and fail cases (14
+  of them number tolerance), and 3 of the 27 invalid ones.
+- What the cases found in ids-review, now fixed: a specification that requires something to exist, or prohibits it, failed
+  in the IDS and showed no failure here. And a model without an IfcProject stopped the review.
+- The 31 Dec check of buildingSMART's example IDS files missed the first one: it looked for errors, not at the answers.
+- The Clinic's results are the same as before: its IDS has no such specifications.
+- Not run: the pairs with larger models in `IFC4.x-IF` (8) and the Molio pair. Their IDS files predate IDS 1.0.
+
 ## 1 Jan 2027: a live review that proposes rules
 
 Claude Code 2.1.358 with `claude-opus-5-6` on a copy of the Clinic, only the ids-review tools, the README's two questions.

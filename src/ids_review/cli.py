@@ -52,7 +52,7 @@ def main() -> None:
     print(f"ids     {p.ids_file or 'none: only the comparison of the models'}")
     print(f"review  {review.write(r, p)}")
     print(f"report  {report.write(r, p)}")
-    notes = sorted({s["note"] for rows in r["ids"].values() for s in rows if s.get("note")})
+    notes = sorted({s["note"] for rows in (*r["ids"].values(), r.get("ids_missing", [])) for s in rows if s.get("note")})
     for n in notes:
         print(f"note    the IDS was {n}")
     tot = r["totals"]

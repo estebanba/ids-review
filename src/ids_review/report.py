@@ -101,7 +101,7 @@ def lede(t: dict, ids_file: str | None) -> str:
     if not t["ids_checked"]:
         return "No specification of the IDS applies to anything in these models."
     pct = 100 * (t["ids_checked"] - t["ids_failed"]) / t["ids_checked"]
-    return f"IDS passed {pct:.1f}% of {num(t['ids_checked'])} checks. That covers what this IDS asks, one model at a time."
+    return f"IDS passed {pct:.1f}% of {num(t['ids_checked'])} check{'' if t['ids_checked'] == 1 else 's'}. That covers what this IDS asks, one model at a time."
 
 
 def verdict(review: dict, items: list[dict]) -> tuple[str, str]:
@@ -229,6 +229,8 @@ def ids_matrix(review: dict) -> str:
             s = per.get(d)
             if not s:
                 cells.append("<td class='n muted'>·</td>")
+            elif s.get("prohibited"):
+                cells.append(f"<td class='n'><span class='fail' title='{s['failed']} found, none allowed'>{num(s['failed'])} not allowed</span></td>")
             elif s["failed"]:
                 cells.append(f"<td class='n'><span class='fail' title='{s['failed']} of {s['applicable']} failed'>{num(s['failed'])} failed</span></td>")
             elif (d, name) in hollow:
@@ -236,6 +238,11 @@ def ids_matrix(review: dict) -> str:
             else:
                 cells.append(f"<td class='n'>{num(s['applicable'])}</td>")
         rows.append(f"<tr><td>{e(name)}</td>{''.join(cells)}</tr>")
+    for s in review.get("ids_missing", []):
+        rows.append(
+            f"<tr><td>{e(s['specification'])}<br><span class='muted'>Requires at least one: {e(s['applies_to'])}</span></td>"
+            f"<td class='n' colspan='{len(ds)}'><span class='fail'>in no model</span></td></tr>"
+        )
     if not rows:
         return "<p class='muted'>" + ("No specification applies to these models." if review["ids_file"] else "No IDS was given.") + "</p>"
     legend = (
@@ -366,7 +373,7 @@ def render(
     question = "Can this model be federated?" if one else f"Can these {count} models be federated?"
     intro = "One discipline model" if one else f"{count.capitalize()} discipline models of one building"
     reference = "" if one else f" {e(review['reference'])} is the reference the others are compared with."
-    notes = sorted({s["note"] for rows in review["ids"].values() for s in rows if s.get("note")})
+    notes = sorted({s["note"] for rows in (*review["ids"].values(), review.get("ids_missing", [])) for s in rows if s.get("note")})
     note = "".join(f"<p class='flag bad'>The IDS was {e(n)}.</p>" for n in notes)
     return f"""<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>ids-review: {e(name)}</title>

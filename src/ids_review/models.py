@@ -185,6 +185,9 @@ def metres(model: ifcopenshell.file) -> float:
 
 
 def length_unit(model: ifcopenshell.file) -> str:
+    projects = model.by_type("IfcProject")
+    if not projects or not projects[0].UnitsInContext:
+        return "unknown"
     u = ifcopenshell.util.unit.get_project_unit(model, "LENGTHUNIT")
     return f"{(u.Prefix or '').lower()}{u.Name.lower()}" if u else "unknown"
 

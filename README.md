@@ -95,6 +95,7 @@ next delivery with `--ids`.
 - File names are free. If one has no "_", the part all names share is dropped: `Building-Hvac.ifc` is Hvac.
 - The architect's model is the reference if there is one, otherwise the first. `--reference NAME` chooses another.
 - `--ids FILE` and `--out FOLDER` point elsewhere; `--help` lists everything.
+- "There must be doors" in an IDS fails only when no model has doors, because one IDS serves all disciplines.
 - IFC2x3, IFC4 and IFC4.3 have been tried ([docs/CHECKS.md](docs/CHECKS.md)).
 
 ## What it found in the sample
@@ -164,7 +165,7 @@ models/*.ifc ──▶ checks.py      IDS via IfcTester; the values behind each 
 | Tool | Returns |
 |---|---|
 | `list_models` | Discipline, file, authoring tool, schema, unit, counts of storeys, spaces and elements |
-| `run_ids` | Per IDS specification: checked, passed, failed, a few failing examples |
+| `run_ids` | Per IDS specification: checked, passed, failed, a few failing examples; and what the IDS requires to exist that no model has |
 | `ids_failures` | The failing elements of one specification, paged (GlobalId, class, name, reason) |
 | `hollow_passes` | Passed requirements whose values are placeholders, uniform, or classification references without a code |
 | `value_profile` | Distinct values of any property over a class, with counts and flags |
@@ -221,6 +222,7 @@ issue's elements to it: `IDS_REVIEW_VIEWER=http://127.0.0.1:5430/#/clinic uv run
 | `scripts/fetch_models.py` | Downloads the sample models |
 | `scripts/smoke_mcp.py` | Protocol-level smoke test |
 | `scripts/clean_run.py` | Makes a recorded Claude Code run fit to publish: tool calls, results, text and totals only |
+| `scripts/check_testcases.py` | Runs buildingSMART's 334 IDS test cases through the review and compares the answers with the expected ones |
 | `tests/` | `uv run pytest`: any folder, IFC version or missing IDS (small models made in the test); two projects in one process (needs the sample) |
 | `docs/CHECKS.md` | What was checked, how and when |
 | `docs/DECISIONS.md` | Why it is built this way |
@@ -240,7 +242,11 @@ issue's elements to it: `IDS_REVIEW_VIEWER=http://127.0.0.1:5430/#/clinic uv run
 7. Issues live in a JSON file. There is no BCF export.
 8. Proposed rules cover lists of values and patterns. No ranges and no conditions ("external walls only") yet, and
    nothing can turn a level missing from a model into an IDS rule.
-9. Larger projects are untested: the sample's models are about 120 MB together.
+9. IfcTester, which runs the IDS, answers 22 of buildingSMART's 334 test cases differently from the standard. It compares
+   decimal numbers too strictly, reads several patterns in one rule as "all of them", fails an optional attribute that is
+   empty, accepts some whole numbers written with decimals, and stops on material properties in IFC2x3. The cases are
+   listed in `scripts/check_testcases.py`.
+10. Larger projects are untested: the sample's models are about 120 MB together.
 
 ## Sample data
 

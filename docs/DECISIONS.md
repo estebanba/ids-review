@@ -75,3 +75,6 @@ Confirmed decisions, with the reason. Date and who decided in brackets.
 21. **Any model, any harness** (1 Jan 2027, Esteban). ids-review calls no model: people connect the one they prefer
     through MCP. Texts say the agent, the model or the harness; a product is named only where it is a fact about a test,
     a file format or a command. The report doesn't name a model, because the server isn't told which one is used.
+22. **"There must be one" is asked of the delivery, not of each model** (1 Jan 2027, Esteban). One IDS serves all disciplines
+    (decision 9), so a required specification that matches nothing fails once, when no model has a match, and counts as
+    one failed check. A prohibited specification fails in each model where something matches.

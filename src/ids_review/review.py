@@ -13,12 +13,13 @@ def run(project: Project | None = None) -> dict:
     p = _p(project)
     ds = p.disciplines()
     ids_by_model = {d: checks.ids_summary(d, project=p) for d in ds}
+    missing = checks.ids_missing(p)  # each counts as one failed check of the delivery
     hollow = {d: checks.hollow_passes(d, p) for d in ds}
     spaces = {d: federation.compare_spaces(d, limit=60, project=p) for d in ds if d != p.reference}
     storeys = federation.compare_storeys(p)
     geo = federation.compare_georeference(p)
-    ids_failed = sum(s["failed"] for rows in ids_by_model.values() for s in rows)
-    ids_checked = sum(s["applicable"] for rows in ids_by_model.values() for s in rows)
+    ids_failed = sum(s["failed"] for rows in ids_by_model.values() for s in rows) + len(missing)
+    ids_checked = sum(s["applicable"] for rows in ids_by_model.values() for s in rows) + len(missing)
     return {
         "generated": datetime.now(timezone.utc).isoformat(timespec="seconds"),
         "project": p.name,
@@ -26,6 +27,7 @@ def run(project: Project | None = None) -> dict:
         "reference": p.reference,
         "models": [summary(d, project=p) for d in ds],
         "ids": ids_by_model,
+        **({"ids_missing": missing} if missing else {}),
         "hollow": hollow,
         "storeys": storeys,
         "georeference": geo,

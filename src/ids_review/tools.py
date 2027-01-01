@@ -29,7 +29,9 @@ def list_models(*, project: Project | None = None) -> list[dict]:
 
 @tool
 def run_ids(discipline: str, *, project: Project | None = None) -> dict:
-    """Validate one model against the IDS. Per specification: elements checked, passed, failed, a few failing examples."""
+    """Validate one model against the IDS. Per specification: elements checked, passed, failed, a few failing examples.
+    `required_but_missing` appears when the IDS requires something to exist that no model of the delivery has: a failure
+    without elements, the same in every model's answer."""
     if _p(project).ids_file is None:
         return {"discipline": discipline, "skipped": checks.NO_IDS}
     rows = checks.ids_summary(discipline, project=project)
@@ -38,6 +40,7 @@ def run_ids(discipline: str, *, project: Project | None = None) -> dict:
         "checked": sum(r["applicable"] for r in rows),
         "failed": sum(r["failed"] for r in rows),
         "specifications": rows,
+        **({"required_but_missing": gone} if (gone := checks.ids_missing(project)) else {}),
     }
 
 

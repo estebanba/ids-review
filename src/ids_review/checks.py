@@ -18,6 +18,7 @@ from ifctester import ids
 
 from .models import Project, ProjectError, _p
 
+NOT_ALLOWED = "the IDS allows none of these"
 NO_IDS = "no IDS was given: only the checks across models apply"
 
 PLACEHOLDERS = {"", "-", "--", "n/a", "na", "none", "tbd", "tba", "xx", "xxx", "?", "default", "value", "0"}
@@ -36,9 +37,45 @@ def ids_run(discipline: str, project: Project | None = None) -> ids.Ids:
             doc = ids.open(str(p.ids_file))
         except Exception as x:  # xmlschema's own errors, or a file that is not XML at all
             raise ProjectError(f"{p.ids_file.name} can't be read as an IDS file: {str(x).strip().splitlines()[0] if str(x).strip() else type(x).__name__}") from x
-        doc.validate(p.open_model(discipline))
+        m = p.open_model(discipline)
+        try:
+            doc.validate(m)
+        except Exception as x:  # IfcTester stops on a few kinds of data (scripts/check_testcases.py lists the known ones)
+            raise ProjectError(f"{p.ids_file.name} can't be checked on {discipline}: IfcTester stopped with {type(x).__name__}: {x}") from x
+        for spec in doc.specifications:
+            if spec.get_usage() == "prohibited":  # every match is a failure; IfcTester says so only in the status
+                spec.failed_entities.update(spec.applicable_entities)
         p._ids[discipline] = doc
     return p._ids[discipline]
+
+
+def _required_but_empty(spec) -> bool:
+    return spec.get_usage() == "required" and not spec.applicable_entities
+
+
+def ids_missing(project: Project | None = None) -> list[dict]:
+    """What the IDS requires to exist and no model has. An IDS serves all disciplines, so "there must be doors" is met
+    by any one model: only when none has them has the delivery failed the specification."""
+    p = _p(project)
+    if p.ids_file is None:
+        return []
+    out = []
+    runs = [ids_run(d, p).specifications for d in p.disciplines()]
+    for per_model in zip(*runs):  # the same specification in every model
+        if not all(_required_but_empty(s) for s in per_model):
+            continue
+        spec = per_model[0]
+        row = {
+            "specification": spec.name,
+            "description": spec.description,
+            "applies_to": ", ".join(facet_label(f) for f in spec.applicability),
+            "reason": "the IDS requires at least one, and no model has any",
+        }
+        if not any(s.is_ifc_version for s in per_model):
+            schemas = sorted({p.open_model(d).schema_identifier for d in p.disciplines()})
+            row["note"] = f"written for {_versions(spec)}, {'this model is' if len(schemas) == 1 else 'the models are'} {', '.join(schemas)}: read the result with care"
+        out.append(row)
+    return out
 
 
 def _words(v) -> str:
@@ -128,6 +165,7 @@ def ids_summary(discipline: str, samples: int = 3, project: Project | None = Non
         if not applicable:
             continue
         failed = len(spec.failed_entities)
+        prohibited = spec.get_usage() == "prohibited"
         out.append(
             {
                 "specification": spec.name,
@@ -142,8 +180,10 @@ def ids_summary(discipline: str, samples: int = 3, project: Project | None = Non
                         "failed": len(r.failures),
                         "samples": [{**element_ref(f["element"]), "reason": f["reason"]} for f in r.failures[:samples]],
                     }
-                    for r in spec.requirements
-                ],
+                    for r in ([] if prohibited else spec.requirements)
+                ]
+                + [{"requirement": NOT_ALLOWED, "failed": failed, "samples": [{**element_ref(x), "reason": NOT_ALLOWED} for x in spec.applicable_entities[:samples]]}] * prohibited,
+                **({"prohibited": True} if prohibited else {}),
                 **({} if spec.is_ifc_version else {"note": f"written for {_versions(spec)}, this model is {schema}: read the result with care"}),
             }
         )
@@ -164,7 +204,12 @@ def ids_failures(discipline: str, specification: str, limit: int = 20, offset: i
                 for r in spec.requirements
                 for f in r.failures
             ]
-            return {"specification": spec.name, "total": len(rows), "offset": offset, "items": rows[offset : offset + limit]}
+            if spec.get_usage() == "prohibited":
+                rows = [{**element_ref(x), "requirement": NOT_ALLOWED, "reason": NOT_ALLOWED} for x in spec.applicable_entities]
+            page = {"specification": spec.name, "total": len(rows), "offset": offset, "items": rows[offset : offset + limit]}
+            if _required_but_empty(spec) and (gone := next((x for x in ids_missing(project) if x["specification"] == spec.name), None)):
+                page["note"] = f"Failed without elements: {gone['reason']}."
+            return page
     names = [s.name for s in ids_run(discipline, project).specifications]
     raise KeyError(f"No specification {specification!r}. Specifications: {names}")
 
